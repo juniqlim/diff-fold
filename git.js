@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 export function openRepo(dir) {
   const run = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -45,8 +45,21 @@ export function openRepo(dir) {
     return stat?.isFile() ? readFileSync(full, 'utf8') : '';
   }
 
+  // .git 안에 두면 변경이나 커밋에 섞이지 않는다
+  const notesFile = resolve(root, git('rev-parse', '--git-path', 'diff-fold.json').replace(/\n$/, ''));
+
   return {
     root,
+    from,
+    notes() {
+      try {
+        return JSON.parse(readFileSync(notesFile, 'utf8'));
+      } catch (e) {
+        if (e.code === 'ENOENT') return {};
+        throw e;
+      }
+    },
+    saveNotes: (notes) => writeFileSync(notesFile, JSON.stringify(notes, null, 2)),
     files,
     commits: () => (commit('HEAD') ? git('log', '-50', '--format=%h%x09%s') : '').split('\n').filter(Boolean).map((line) => {
       const [id, ...subject] = line.split('\t');

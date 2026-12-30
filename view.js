@@ -67,3 +67,20 @@ export function outline(items) {
   const rank = (g) => (g.test ? 2 : 0) + (g.changed.length ? 0 : 1);
   return [...groups.values()].sort((a, b) => rank(a) - rank(b));
 }
+
+export const isType = (item) => ['struct', 'enum', 'union'].includes(item.kind);
+const isOutside = (item) => item.name === null || isType(item) || ['const', 'static', 'type'].includes(item.kind);
+
+// 책임을 먼저 읽도록 선언과 import는 outside로 모은다. notes는 타입별 설명이다
+export function layout(items, notes) {
+  const groups = outline(items);
+  if (items.length === 1 && items[0].name === null) return { main: groups, tests: [], still: [], outside: [] };
+  const rest = groups.filter((g) => !g.test).map((g) => ({ ...g, changed: g.changed.filter((i) => !isOutside(i)) }));
+  const isMain = (g) => g.changed.length > 0 || Object.hasOwn(notes, g.group);
+  return {
+    main: rest.filter(isMain),
+    tests: groups.filter((g) => g.test),
+    still: rest.filter((g) => !isMain(g) && g.same.length),
+    outside: items.filter((i) => i.status !== 'same' && isOutside(i) && !isTest(i.group)),
+  };
+}

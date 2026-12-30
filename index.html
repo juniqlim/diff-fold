@@ -4,9 +4,11 @@
 <meta name="viewport" content="width=device-width">
 <title>diff-fold</title>
 <style>
-  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 230px 1fr; font: 13px/1.5 system-ui, sans-serif; color: #222; }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto minmax(0, 1fr) / 230px 1fr; font: 13px/1.5 system-ui, sans-serif; color: #222; }
   header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 5px 12px; border-bottom: 1px solid #cfd8dc; }
-  select { font: inherit; max-width: 480px; }
+  #summary { flex: 1; min-width: 0; max-height: 40vh; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  #summary[aria-expanded=true] { overflow: auto; white-space: pre-line; }
+  select { font: inherit; width: 220px; }
   #error { color: #b00020; }
   nav { overflow: auto; padding: 6px 0; border-right: 1px solid #cfd8dc; background: #f7f9fa; }
   #code { overflow: auto; }
@@ -28,6 +30,9 @@
   .caret { display: inline-block; width: 10px; margin-right: 2px; color: #78909c; }
   .removed .sign { color: #b3261e; } .added .sign { color: #1b7f3b; } .same .sign { color: #78909c; }
   .sign del { background: #ffd0cc; text-decoration: none; } .sign ins { background: #b9ecc6; text-decoration: none; }
+  .note { grid-column: 1 / -1; padding: 0 10px 5px 30px; font: 13px/1.5 system-ui, sans-serif; color: #37474f; overflow-wrap: anywhere; white-space: pre-line; }
+  .role { padding: 0 12px 6px; }
+  .note.stale { color: #90a4ae; } .note em { margin-right: 6px; color: #9a6700; font-style: normal; font-size: 12px; }
   .more { display: block; width: 100%; padding: 4px 12px; border: 0; background: #f7f9fa; color: #607d8b; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
   .more:hover { background: #e8eef1; }
   .empty { padding: 24px; color: #78909c; }
@@ -39,11 +44,11 @@
   td:nth-child(3) { border-left: 1px solid #cfd8dc; }
   tr.fold td { background: #eef3f7; color: #546e7a; text-align: center; cursor: pointer; }
 </style>
-<header><strong id="repo"></strong><select id="base" aria-label="Compare from"></select><span id="error" role="alert"></span></header>
+<header><strong id="repo"></strong><select id="base" aria-label="Compare from"></select><button id="summary" aria-expanded="false" hidden></button><span id="error" role="alert"></span></header>
 <nav id="files" aria-label="Changed files"></nav>
 <main id="code"></main>
 <script type="module">
-import { fold, outline, sideBySide, wordDiff } from './view.js';
+import { fold, layout, sideBySide, wordDiff } from './view.js';
 
 const $ = (selector) => document.querySelector(selector);
 const base = $('#base');
@@ -135,11 +140,15 @@ function foldable(key, box, button, content) {
   return box;
 }
 
+function noteLine(tag, { text, stale }, className) {
+  return el(tag, { className: `${className} ${stale ? 'stale' : ''}` }, ...(stale ? [el('em', { textContent: 'Changed since this note' })] : []), text);
+}
+
 const caret = () => el('span', { className: 'caret' });
 
 function method(item) {
   const whole = data.items.length === 1 && item.name === null;
-  const label = item.name === null ? (whole ? 'Whole file' : 'Outside methods') : null;
+  const label = item.name === null ? (whole ? 'Whole file' : 'Other lines') : null;
   const parts = item.before !== null && item.after !== null ? wordDiff(item.before, item.after) : null;
   const bold = (text) => { // 인자가 길어도 이름이 먼저 보이게 한다
     const at = text.search(new RegExp(`\\b${item.name}\\b`));
@@ -159,6 +168,7 @@ function method(item) {
   const head = el('button', { className: 'head' },
     el('span', { className: 'side' }, caret(), sign(item.before, parts?.[0], 'del')),
     el('span', { className: 'side' }, sign(item.after, parts?.[1], 'ins'), count));
+  if (item.note) head.append(noteLine('span', item.note, 'note'));
   return foldable(item.key, el('div', { className: `method ${item.status}` }), head, () => table(item));
 }
 
@@ -169,10 +179,11 @@ function more(key, text, content) {
 
 function section(g) {
   const nodes = [];
-  const heading = g.group || (g.changed[0]?.name === null && data.items.length > 1 ? 'Other' : '');
-  if (heading) nodes.push(el('div', { className: 'group', textContent: heading }));
+  if (g.group) nodes.push(el('div', { className: 'group', textContent: g.group }));
+  const role = data.groups[g.group];
+  if (role) nodes.push(noteLine('div', role, 'note role'));
   nodes.push(...g.changed.map(method));
-  if (!g.changed.length) nodes.push(...g.same.map(method));
+  if (!g.changed.length && !role) nodes.push(...g.same.map(method));
   else if (g.same.length) nodes.push(more(`same:${g.group}`, `${g.same.length} unchanged`, () => g.same.map(method)));
   return nodes;
 }
@@ -182,12 +193,10 @@ function drawCode() {
     const text = data.binary ? 'Binary file' : files.length ? 'No text changes' : 'No changes';
     return $('#code').replaceChildren(el('div', { className: 'empty', textContent: text }));
   }
-  const groups = outline(data.items);
-  const main = groups.filter((g) => !g.test);
-  const tests = groups.filter((g) => g.test);
-  const still = main.filter((g) => !g.changed.length);
+  const { main, tests, still, outside } = layout(data.items, data.groups);
   const sum = (list, kind) => list.reduce((n, g) => n + g[kind].length, 0);
-  const nodes = main.filter((g) => g.changed.length).flatMap(section);
+  const nodes = main.flatMap(section);
+  if (outside.length) nodes.push(more('outside', `Outside methods · ${outside.length} changed`, () => outside.map(method)));
   if (tests.length) nodes.push(more('tests', `Tests · ${sum(tests, 'changed')} changed`, () => tests.flatMap(section)));
   if (still.length) nodes.push(more('still', `Unchanged types · ${sum(still, 'same')} methods`, () => still.flatMap(section)));
   const top = $('#code').scrollTop;
@@ -204,10 +213,11 @@ async function loadFile() {
   shown.data = text;
   const isNew = drawn !== file;
   drawn = file;
-  data = next ?? { items: [] };
+  data = next ?? { items: [], groups: {} };
   setKeys(data.items);
   // 나눌 메서드가 없는 파일은 접어 두면 볼 것이 없다
   if (data.items.length === 1 && data.items[0].name === null && isNew) opened.add(data.items[0].key);
+  if (isNew && !layout(data.items, data.groups).main.length) opened.add('outside');
   drawCode();
 }
 
@@ -222,8 +232,10 @@ async function openFile(path) {
 
 async function refresh() {
   const wanted = base.value;
-  const next = await get('/api/files', { base: wanted });
+  const [next, { text: summary }] = await Promise.all([get('/api/files', { base: wanted }), get('/api/summary', { base: wanted })]);
   if (wanted !== base.value) return;
+  if ($('#summary').textContent !== (summary ?? '')) $('#summary').textContent = summary ?? '';
+  $('#summary').hidden = !summary;
   const text = JSON.stringify(next);
   if (text !== shown.files) {
     shown.files = text;
@@ -259,6 +271,7 @@ async function loadCommits() {
   if (base.selectedIndex < 0) base.value = '';
 }
 
+$('#summary').onclick = ({ currentTarget: me }) => me.setAttribute('aria-expanded', me.getAttribute('aria-expanded') !== 'true');
 base.onchange = () => {
   file = drawn = null;
   opened.clear();
@@ -267,8 +280,11 @@ base.onchange = () => {
 };
 await guard(async () => {
   await loadCommits();
+  const asked = new URLSearchParams(location.search).get('base');
+  if (asked) base.value = asked;
+  if (base.selectedIndex < 0) base.value = '';
   // 커밋까지 끝난 뒤에 열었으면 마지막 커밋을 보여준다
-  if (!(await get('/api/files', { base: '' })).length && base.options.length > 1) base.selectedIndex = 1;
+  if (!base.value && !(await get('/api/files', { base: '' })).length && base.options.length > 1) base.selectedIndex = 1;
   await refresh();
 });
 (async function poll() {

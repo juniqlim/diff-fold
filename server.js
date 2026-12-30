@@ -3,28 +3,21 @@ import { createServer } from 'node:http';
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { changes } from './changes.js';
+import { compare, summary } from './compare.js';
 import { openRepo } from './git.js';
-import { supports, symbolsOf } from './symbols.js';
+import { supports } from './symbols.js';
 
 const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/view.js': ['view.js', 'text/javascript; charset=utf-8'],
 };
-const linesOf = (text) => (text === '' ? [] : text.replace(/\n$/, '').split('\n'));
 
 export function createApp(repo) {
   const routes = {
-    '/api/repo': () => ({ name: basename(repo.root), commits: repo.commits() }),
+    '/api/repo': () => ({ name: basename(repo.root), root: repo.root, commits: repo.commits() }),
     '/api/files': (query) => repo.files(query.get('base') ?? '').sort((a, b) => supports(b.path) - supports(a.path)),
-    async '/api/changes'(query) {
-      const path = query.get('file');
-      const { before, after } = repo.contents(query.get('base') ?? '', path);
-      if (before.includes('\0') || after.includes('\0')) return { binary: true, items: [], before: [], after: [] };
-      const side = async (text) => ({ lines: linesOf(text), symbols: await symbolsOf(path, text) });
-      const [old, now] = [await side(before), await side(after)];
-      return { items: changes(old, now), before: old.lines, after: now.lines };
-    },
+    '/api/summary': (query) => ({ text: summary(repo, query.get('base') ?? '') }),
+    '/api/changes': (query) => compare(repo, query.get('base') ?? '', query.get('file')),
   };
 
   return createServer(async (req, res) => {
@@ -49,12 +42,24 @@ export function createApp(repo) {
   });
 }
 
+// 그 포트에 이미 같은 저장소가 떠 있는지
+async function serves(port, root) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/repo`, { signal: AbortSignal.timeout(1000) });
+    return (await res.json()).root === root;
+  } catch {
+    return false;
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const repo = openRepo(resolve(process.argv[2] ?? '.'));
   let port = Number(process.env.PORT ?? 4800);
   const server = createApp(repo);
-  server.on('listening', () => console.log(`http://127.0.0.1:${port}  (${repo.root})`));
-  server.on('error', (e) => {
+  const announce = () => console.log(`http://127.0.0.1:${port}  (${repo.root})`);
+  server.on('listening', announce);
+  server.on('error', async (e) => {
+    if (e.code === 'EADDRINUSE' && await serves(port, repo.root)) return announce();
     if (e.code !== 'EADDRINUSE' || process.env.PORT) throw e;
     server.listen(++port, '127.0.0.1');
   });

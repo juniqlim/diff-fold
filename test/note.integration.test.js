@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openRepo } from '../git.js';
+import { createApp } from '../server.js';
+
+const script = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
+const note = (input, ...args) => spawnSync(process.execPath, [script('note.js'), ...args], { encoding: 'utf8', input });
+
+async function repo(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'diff-fold-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  await writeFile(join(dir, 'a.rs'), 'fn a() {}\nfn b() {}\n');
+  git('add', '.');
+  git('commit', '-qm', 'first');
+  await writeFile(join(dir, 'a.rs'), 'fn a() { 1 }\nfn b() {}\n');
+  return { dir, git };
+}
+async function serve(t, dir) {
+  const server = createApp(openRepo(dir));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return server.address().port;
+}
+
+test('바뀐 메서드를 보고 설명을 저장하면 서버가 함께 준다', async (t) => {
+  const { dir, git } = await repo(t);
+  const port = await serve(t, dir);
+  const first = async () => (await (await fetch(`http://127.0.0.1:${port}/api/changes?base=&file=a.rs`)).json()).items[0].note;
+
+  assert.equal(note('', 'list', dir).stdout, 'a.rs\ta\tchanged +1 -1\n');
+  assert.equal(await first(), undefined);
+  const saved = note('{"files":{"a.rs":{"a":"1을 돌려준다"}}}', 'save', dir);
+  assert.equal(saved.status, 0, saved.stderr);
+  assert.deepEqual(await first(), { text: '1을 돌려준다', stale: false });
+  assert.equal(git('status', '--porcelain'), ' M a.rs\n', '설명은 변경에 섞이지 않는다');
+
+  await writeFile(join(dir, 'a.rs'), 'fn a() { 2 }\nfn b() {}\n');
+  assert.equal((await first()).stale, true);
+  assert.match(note('', 'list', dir).stdout, /1을 돌려준다/);
+
+  git('commit', '-qam', 'second');
+  const base = git('log', '-1', '--format=%h').trim();
+  assert.equal(note('{"files":{"a.rs":{"a":"2를 돌려준다"}}}', 'save', dir, base).status, 0, '커밋한 변경에도 쓴다');
+});
+
+test('틀린 이름이 섞이면 알리고 기존 설명을 그대로 둔다', async (t) => {
+  const { dir } = await repo(t);
+  note('{"files":{"a.rs":{"a":"처음"}}}', 'save', dir);
+  for (const wrong of ['{"files":{"a.rs":{"a":"새로","typo":"x"}}}', '{"files":{"none.rs":{"a":"x"}}}', 'not json', '[]', '{"a.rs":{"a":"x"}}', '{"summary":" "}', '{"summary":3}']) {
+    const result = note(wrong, 'save', dir);
+    assert.equal(result.status, 1, wrong);
+    assert.ok(result.stderr);
+  }
+  assert.match(note('', 'list', dir).stdout, /처음/);
+});
+
+test('같은 저장소를 이미 띄웠으면 새로 띄우지 않고 그 주소를 알린다', async (t) => {
+  const { dir } = await repo(t);
+  const port = await serve(t, dir);
+  const again = spawn(process.execPath, [script('server.js'), dir], { env: { ...process.env, PORT: String(port) } });
+  t.after(() => again.kill());
+  let out = '';
+  again.stdout.on('data', (d) => { out += d; });
+  const [code] = await once(again, 'close', { signal: AbortSignal.timeout(5000) });
+  assert.equal(code, 0);
+  assert.match(out, new RegExp(`http://127\\.0\\.0\\.1:${port} `));
+});
+
+test('작업 전체 설명은 같은 곳에서부터 비교할 때만 보인다', async (t) => {
+  const { dir, git } = await repo(t);
+  const port = await serve(t, dir);
+  const summary = async (base = '') => (await (await fetch(`http://127.0.0.1:${port}/api/summary?base=${base}`)).json()).text;
+  assert.equal(await summary(), null);
+  assert.equal(note('{"summary":" 왜 했는지\\n결과 ","files":{"a.rs":{"a":"고침"}}}', 'save', dir).status, 0);
+  assert.equal(await summary(), '왜 했는지\n결과');
+  assert.match(note('', 'list', dir).stdout, /^summary\t왜 했는지 결과\n/);
+
+  git('commit', '-qam', 'second');
+  assert.equal(await summary(), null, '커밋 뒤의 새 작업에 옛 설명을 붙이지 않는다');
+  assert.equal(await summary(git('log', '-1', '--format=%h').trim()), '왜 했는지\n결과');
+});

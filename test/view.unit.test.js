@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, outline, sideBySide, wordDiff } from '../view.js';
+import { fold, layout, outline, sideBySide, wordDiff } from '../view.js';
 
 const item = (group, name, status) => ({ group, name, status });
 
@@ -42,4 +42,24 @@ test('시그니처에서 달라진 단어만 짚는다', () => {
   assert.deepEqual(wordDiff('fn a(d: &D, h: f32)', 'fn a(d: &D, header: &Header)'), [['fn a(d: &D, ', 'h: f32', ')'], ['fn a(d: &D, ', 'header: &Header', ')']]);
   assert.deepEqual(wordDiff('fn a()', 'fn a(x)'), [['fn a(', '', ')'], ['fn a(', 'x', ')']]);
   assert.deepEqual(wordDiff('fn a()', 'fn a()'), [['fn a()', '', ''], ['fn a()', '', '']]);
+});
+
+test('선언과 메서드 밖의 변경은 따로 모으고, 책임을 적은 타입은 메서드가 없어도 보인다', () => {
+  const item = (group, name, status, kind = 'fn') => ({ group, name, status, kind });
+  const items = [
+    item('', 'MAX', 'added', 'const'), item('P', 'P', 'added', 'struct'), item('P', 'go', 'added'), item('Held', 'Held', 'added', 'enum'),
+    item('Plain', 'Plain', 'changed', 'struct'), item('Plain', 'old', 'same'), item('tests', 'N', 'added', 'const'), item('', null, 'changed', 'other'),
+  ];
+  const names = (list) => list.map((i) => i.name);
+  const { main, tests, still, outside } = layout(items, { Held: {} });
+  assert.deepEqual(main.map((g) => [g.group, names(g.changed)]), [['P', ['go']], ['Held', []]]);
+  assert.deepEqual(names(outside), ['MAX', 'P', 'Held', 'Plain', null]);
+  assert.deepEqual(still.map((g) => [g.group, names(g.same)]), [['Plain', ['old']]]);
+  assert.deepEqual(tests.map((g) => names(g.changed)), [['N']]);
+});
+
+test('나눌 메서드가 없는 파일은 그대로 보여준다', () => {
+  const { main, outside } = layout([{ group: '', name: null, kind: 'other', status: 'changed' }], {});
+  assert.equal(main[0].changed.length, 1);
+  assert.equal(outside.length, 0);
 });
