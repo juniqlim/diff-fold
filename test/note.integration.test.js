@@ -74,7 +74,7 @@ test('같은 저장소를 이미 띄웠으면 새로 띄우지 않고 그 주소
   assert.match(out, new RegExp(`http://127\\.0\\.0\\.1:${port} `));
 });
 
-test('작업 전체 설명은 같은 곳에서부터 비교할 때만 보인다', async (t) => {
+test('설명은 쓸 때와 같은 곳에서부터 비교할 때만 보인다', async (t) => {
   const { dir, git } = await repo(t);
   const port = await serve(t, dir);
   const summary = async (base = '') => (await (await fetch(`http://127.0.0.1:${port}/api/summary?base=${base}`)).json()).text;
@@ -86,4 +86,8 @@ test('작업 전체 설명은 같은 곳에서부터 비교할 때만 보인다'
   git('commit', '-qam', 'second');
   assert.equal(await summary(), null, '커밋 뒤의 새 작업에 옛 설명을 붙이지 않는다');
   assert.equal(await summary(git('log', '-1', '--format=%h').trim()), '왜 했는지\n결과');
+
+  const [second, first] = git('log', '--format=%h').trim().split('\n');
+  assert.match(note('', 'list', dir, second).stdout, /고침/);
+  assert.doesNotMatch(note('', 'list', dir, first).stdout, /고침/, '다른 작업이 섞인 비교에는 메서드 설명도 붙이지 않는다');
 });

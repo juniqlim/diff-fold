@@ -266,7 +266,8 @@ async function loadCommits() {
   if (text === shown.commits) return;
   shown.commits = text;
   const value = base.value;
-  base.replaceChildren(new Option('Uncommitted changes', ''), ...commits.map((c) => new Option(`Since ${c.id} ${c.subject}`, c.id)));
+  const since = el('optgroup', { label: 'Since' }, ...commits.map((c) => new Option(`${c.id} ${c.subject}`, c.id)));
+  base.replaceChildren(new Option('Uncommitted changes', ''), ...(commits.length ? [since] : []));
   base.value = value;
   if (base.selectedIndex < 0) base.value = '';
 }

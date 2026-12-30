@@ -33,7 +33,7 @@ async function save(repo, base) {
     throw new Error('Expected { summary: text, files: { file: { method: note } } }');
   }
   if (whole !== undefined && (typeof whole !== 'string' || !whole.trim())) throw new Error('Empty summary');
-  const notes = { ...(whole && { summary: { text: whole.trim(), from: repo.from(base) } }), files: {} };
+  const notes = { from: repo.from(base), ...(whole && { summary: whole.trim() }), files: {} };
   for (const [path, texts] of Object.entries(files)) {
     const { items, after } = await compare(repo, base, path);
     notes.files[path] = stamp(texts, items, after);
