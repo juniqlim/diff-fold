@@ -20,6 +20,8 @@ npm start -- /path/to/repo
 
 파일 하나를 통째로 읽으려면 주소 뒤에 `/?base=read:src/app.rs`를 붙인다. 바뀐 것과 상관없이 메서드가 접힌 채로 나온다.
 
+고칠 곳을 에이전트에 알리려면 줄이나 메서드에 마우스를 올려 복사 버튼을 누른다. `git.js:42 openRepo::from`처럼 위치가 복사된다. Shift를 누르고 다른 줄의 버튼을 누르면 범위가 복사된다.
+
 ## 에이전트와 함께 쓰기
 
 [`diff-fold` 스킬](skills/diff-fold/SKILL.md)을 연결하면 작업이 끝난 뒤 "diff-fold로 보여줘"라고 시킬 수 있다.

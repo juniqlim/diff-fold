@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, layout, outline, sideBySide, wordDiff } from '../view.js';
+import { fold, layout, outline, place, sideBySide, wordDiff } from '../view.js';
 
 const item = (group, name, status) => ({ group, name, status });
 
@@ -62,4 +62,19 @@ test('나눌 메서드가 없는 파일은 그대로 보여준다', () => {
   const { main, outside } = layout([{ group: '', name: null, kind: 'other', status: 'changed' }], {});
   assert.equal(main[0].changed.length, 1);
   assert.equal(outside.length, 0);
+});
+
+test('에이전트에 붙여 넣을 위치를 만든다', () => {
+  const item = { group: 'openRepo', name: 'known', kind: 'fn' };
+  const lines = ['a', 'b', 'c'];
+  assert.equal(place('git.js', item, lines, 1, 1), 'git.js:2 openRepo::known');
+  assert.equal(place('git.js', item, lines, 2, 1), 'git.js:2-3 openRepo::known', '거꾸로 골라도 된다');
+  assert.equal(place('a.js', { group: '', name: null, kind: 'other' }, lines, 0, 0), 'a.js:1');
+  assert.equal(place('a.js', { group: 'open', name: 'open', kind: 'fn' }, lines, 0, 0), 'a.js:1 open');
+  assert.equal(place('a.java', { group: 'tests::A', name: 'A', kind: 'class' }, lines, 0, 0), 'a.java:1 A');
+});
+
+test('지금 파일에 없는 코드는 내용까지 넣는다', () => {
+  const text = place('git.js', { group: '', name: 'known', kind: 'fn' }, ['a', '```', 'c'], 0, 1, 'before the change');
+  assert.equal(text, 'git.js:1-2 known (before the change)\n````\na\n```\n````\n');
 });

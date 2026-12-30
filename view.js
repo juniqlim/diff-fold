@@ -84,3 +84,15 @@ export function layout(items, notes) {
     outside: items.filter((i) => i.status !== 'same' && isOutside(i) && !isTest(i.group)),
   };
 }
+
+// 에이전트에 붙여 넣으면 찾아갈 수 있는 위치. 지금 파일에 없는 코드면 missing에 이유를 받아 내용까지 넣는다
+export function place(path, item, lines, from, to, missing) {
+  const [start, end] = from < to ? [from, to] : [to, from];
+  const names = item.group.split('::').filter((part, i) => part && !(i === 0 && part === 'tests'));
+  if (item.name !== null && names.at(-1) !== item.name) names.push(item.name);
+  const where = [`${path}:${start + 1}${end > start ? `-${end + 1}` : ''}`, names.join('::'), missing && `(${missing})`].filter(Boolean).join(' ');
+  if (!missing) return where;
+  const code = lines.slice(start, end + 1).join('\n');
+  const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(([ticks]) => ticks.length + 1)));
+  return `${where}\n${fence}\n${code}\n${fence}\n`;
+}

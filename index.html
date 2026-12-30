@@ -43,9 +43,13 @@
   .reading td.add { background: none; }
   .empty { padding: 24px; color: #78909c; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.55 ui-monospace, monospace; }
-  col.n { width: 44px; }
+  col.n { width: 58px; }
   td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
-  td.n { color: #90a4ae; text-align: right; user-select: none; }
+  td.n { position: relative; color: #90a4ae; text-align: right; user-select: none; }
+  .copy { position: absolute; padding: 0 4px; border: 1px solid #b0bec5; border-radius: 4px; background: #fff; color: #455a64; font: 11px/16px system-ui, sans-serif; cursor: pointer; opacity: 0; }
+  .copy:hover { background: #e3eef6; } .copy:focus-visible, tr:hover .copy, .method > .head:hover + .copy, .method > .copy:hover, .copy.done { opacity: 1; }
+  td.n .copy { left: 3px; top: 0; } td.n:has(.copy:hover) { color: #37474f; }
+  .method { position: relative; } .method > .copy { top: 5px; right: 8px; } .head .side:last-child { padding-right: 34px; }
   td.del { background: #fdeceb; } td.add { background: #e6f6ea; } td.none { background: #f4f6f7; }
   td:nth-child(3) { border-left: 1px solid #cfd8dc; }
   tr.fold td { background: #eef3f7; color: #546e7a; text-align: center; cursor: pointer; }
@@ -61,7 +65,7 @@
   To see uncommitted changes, <a href="https://github.com/juniqlim/diff-fold">run it on your computer</a>.</p>
 </form>
 <script type="module">
-import { fold, layout, sideBySide, wordDiff } from './view.js';
+import { fold, layout, place, sideBySide, wordDiff } from './view.js';
 import { get, live, ready } from './source.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -107,11 +111,33 @@ function setKeys(items) {
   }
 }
 
+let anchor = null; // Shift를 눌러 범위를 고를 때의 시작 줄
+// 위치를 복사하는 버튼. range는 누른 때의 [시작, 끝] 줄이다
+function copyButton(item, old, range, title) {
+  const button = el('button', { className: 'copy', textContent: '⧉', title });
+  button.setAttribute('aria-label', title);
+  button.onclick = (event) => guard(async () => {
+    const [from, to] = range(event);
+    // 이전 쪽이나 지난 커밋의 코드는 지금 파일에 없을 수 있다
+    const missing = old ? 'before the change' : /^(work|commit):/.test(base.value) ? 'past version' : undefined;
+    await navigator.clipboard.writeText(place(drawn, item, old ? data.before : data.after, from, to, missing));
+    button.textContent = '✓';
+    button.classList.add('done');
+    setTimeout(() => { button.textContent = '⧉'; button.classList.remove('done'); }, 1000);
+  });
+  return button;
+}
+const copyLine = (item, old, index) => copyButton(item, old, (event) => {
+  const same = event.shiftKey && anchor?.item === item && anchor.old === old;
+  if (!same) anchor = { item, old, index };
+  return [anchor.index, index];
+}, 'Copy location (Shift-click for a range)');
+
 function table(item) {
   const row = (pair) => {
     const side = (index, lines, mark) => {
       const kind = index === undefined ? 'none' : pair.changed ? mark : '';
-      return [el('td', { className: `n ${kind}`, textContent: index === undefined ? '' : index + 1 }), el('td', { className: kind, textContent: lines[index] ?? '' })];
+      return [el('td', { className: `n ${kind}`, textContent: index === undefined ? '' : index + 1 }, ...(index === undefined ? [] : [copyLine(item, lines === data.before, index)])), el('td', { className: kind, textContent: lines[index] ?? '' })];
     };
     return el('tr', {}, ...(reading() ? [] : side(pair.old, data.before, 'del')), ...side(pair.new, data.after, 'add'));
   };
@@ -181,7 +207,11 @@ function method(item) {
     ? [el('span', { className: 'side' }, caret(), now, count)]
     : [el('span', { className: 'side' }, caret(), sign(item.before, parts?.[0], 'del')), el('span', { className: 'side' }, now, count)]));
   if (item.note) head.append(noteLine('span', item.note, 'note'));
-  return foldable(item.key, el('div', { className: `method ${item.status}` }), head, () => table(item));
+  const box = foldable(item.key, el('div', { className: `method ${item.status}` }), head, () => table(item));
+  const old = item.status === 'removed';
+  const own = item.rows.map((r) => (old ? r.old : r.new)).filter((i) => i !== undefined);
+  if (own.length) head.after(copyButton(item, old, () => [own[0], own.at(-1)], 'Copy location'));
+  return box;
 }
 
 function more(key, text, content) {
