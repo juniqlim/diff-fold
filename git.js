@@ -20,14 +20,26 @@ export function openRepo(dir) {
 
   // base가 work:로 시작하면 설명과 함께 보관한 지난 작업이다
   const workId = (base) => /^work:([0-9a-f]+)$/.exec(base)?.[1];
+  // commit:으로 시작하면 그 커밋 하나의 변경만 본다
+  const single = (base) => /^commit:(.+)$/.exec(base)?.[1];
 
   // 비교의 이전 쪽. base가 비면 마지막 커밋, 아니면 그 커밋의 바로 앞
   function from(base) {
     if (workId(base)) return tree(base, 'before');
     if (!base) return commit('HEAD') ?? empty();
-    const id = commit(base);
-    if (!id) throw new Error(`Unknown commit: ${base}`);
-    return commit(`${id}^`) ?? empty();
+    return commit(`${known(single(base) ?? base)}^`) ?? empty();
+  }
+
+  function known(name) {
+    const id = commit(name);
+    if (!id) throw new Error(`Unknown commit: ${name}`);
+    return id;
+  }
+
+  // 비교의 이후 쪽. null이면 지금 폴더다
+  function to(base) {
+    if (workId(base)) return tree(base, 'after');
+    return single(base) ? known(single(base)) : null;
   }
 
   function tree(base, side) {
@@ -37,15 +49,15 @@ export function openRepo(dir) {
   }
 
   function files(base) {
-    const to = workId(base) ? [tree(base, 'after')] : []; // 비면 지금 폴더와 비교한다
-    const words = git('diff', '--name-status', '--no-ext-diff', '-z', '-M', from(base), ...to, '--').split('\0');
+    const end = to(base);
+    const words = git('diff', '--name-status', '--no-ext-diff', '-z', '-M', from(base), ...(end ? [end] : []), '--').split('\0');
     const list = [];
     for (let i = 0; i + 1 < words.length;) {
       const status = words[i++][0];
       const old = status === 'R' || status === 'C' ? words[i++] : undefined;
       list.push({ path: words[i++], status, ...(old && { old }) });
     }
-    if (!to.length) {
+    if (!end) {
       for (const path of git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean)) {
         list.push({ path, status: 'A' });
       }
@@ -66,7 +78,7 @@ export function openRepo(dir) {
   // 설명을 단 작업들. 최근 것이 먼저다
   function works() {
     try {
-      return JSON.parse(readFileSync(worksFile, 'utf8')).works;
+      return JSON.parse(readFileSync(worksFile, 'utf8')).works.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     } catch (e) {
       if (e.code === 'ENOENT') return [];
       throw e;
@@ -92,13 +104,15 @@ export function openRepo(dir) {
   function saveWork(base, { summary, files }) {
     if (workId(base)) throw new Error('Cannot change a saved work');
     const start = from(base);
+    const end = to(base);
     const list = works();
     const old = list.find((w) => w.from === start && w.root === root);
     const id = old?.id ?? randomBytes(6).toString('hex');
     // ref로 붙들어 두어야 리베이스나 git gc 뒤에도 당시 코드가 남는다
     git('update-ref', `refs/diff-fold/${id}/before`, git('rev-parse', `${start}^{tree}`).trim());
-    git('update-ref', `refs/diff-fold/${id}/after`, snapshot());
-    const work = { id, at: new Date().toISOString(), root, from: start, summary, files };
+    git('update-ref', `refs/diff-fold/${id}/after`, end ? git('rev-parse', `${end}^{tree}`).trim() : snapshot());
+    const at = end ? git('log', '-1', '--format=%cI', end).trim() : new Date().toISOString();
+    const work = { id, at, root, from: start, ...(end && { to: end }), summary, files };
     writeFileSync(`${worksFile}.tmp`, JSON.stringify({ works: [work, ...list.filter((w) => w !== old)] }, null, 2));
     renameSync(`${worksFile}.tmp`, worksFile);
   }
@@ -124,7 +138,8 @@ export function openRepo(dir) {
       if (!file) throw new Error(`Not a changed file: ${path}`);
       const before = file.status === 'A' ? '' : attemptShow(`${from(base)}:${file.old ?? path}`);
       if (file.status === 'D') return { before, after: '' };
-      return { before, after: workId(base) ? attemptShow(`${tree(base, 'after')}:${path}`) : current(path) };
+      const end = to(base);
+      return { before, after: end ? attemptShow(`${end}:${path}`) : current(path) };
     },
   };
 

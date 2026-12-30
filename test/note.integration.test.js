@@ -133,3 +133,23 @@ test('워크트리에서 한 작업은 워크트리를 지워도 남고, 다른 
   git('worktree', 'remove', '--force', tree);
   assert.deepEqual(openRepo(dir).works().map((w) => w.summary), ['워크트리', '원래 폴더']);
 });
+
+test('지난 커밋 하나에도 설명을 단다', async (t) => {
+  const { dir, git } = await repo(t);
+  git('commit', '-qam', 'second');
+  await writeFile(join(dir, 'a.rs'), 'fn a() { 2 }\nfn b() {}\n');
+  git('commit', '-qam', 'third');
+  await writeFile(join(dir, 'new.rs'), 'fn n() {}\n');
+  const [third, second, first] = git('log', '--format=%h').trim().split('\n');
+  assert.equal(note('', 'list', dir, `commit:${second}`).stdout, 'a.rs\ta\tchanged +1 -1\n', '그 뒤의 변경은 섞이지 않는다');
+  for (const id of [third, first, second]) {
+    const result = note(JSON.stringify({ summary: id, files: { 'a.rs': { a: id } } }), 'save', dir, `commit:${id}`);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const r = openRepo(dir);
+  assert.deepEqual(new Set(r.works().map((w) => w.summary)), new Set([first, second, third]));
+  const work = r.works().find((w) => w.summary === second);
+  assert.equal(r.contents(`work:${work.id}`, 'a.rs').after, 'fn a() { 1 }\nfn b() {}\n');
+  assert.equal(work.at, git('log', '-1', '--format=%cI', second).trim(), '목록에서 커밋한 때의 자리에 놓인다');
+  assert.throws(() => r.files('commit:nope'), /Unknown commit/);
+});

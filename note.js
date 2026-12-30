@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 에이전트가 바뀐 메서드마다 설명을 달 때 쓴다
-//   note.js list <repo> [base]           바뀐 메서드의 이름을 본다
+//   note.js list <repo> [base]           바뀐 메서드의 이름을 본다. base가 commit:<id>면 그 커밋만 본다
 //   note.js save <repo> [base] < json    { summary: 작업 전체 설명, files: { 파일: { 이름: 설명 } } }. 같은 곳에서 시작한 작업이면 이전 설명을 바꾸고, 아니면 쌓는다
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
