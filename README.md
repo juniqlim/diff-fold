@@ -18,6 +18,8 @@ npm start -- /path/to/repo
 설명을 단 작업은 당시 코드와 함께 쌓여, 커밋이 쌓인 뒤에도 `Explained work`에서 골라 그대로 볼 수 있다.
 구조는 Rust, JavaScript, TypeScript, Java, Kotlin, Python을 지원하고, 다른 파일은 파일 전체의 변경으로 보여준다.
 
+파일 하나를 통째로 읽으려면 주소 뒤에 `/?base=read:src/app.rs`를 붙인다. 바뀐 것과 상관없이 메서드가 접힌 채로 나온다.
+
 ## 에이전트와 함께 쓰기
 
 [`diff-fold` 스킬](skills/diff-fold/SKILL.md)을 연결하면 작업이 끝난 뒤 "diff-fold로 보여줘"라고 시킬 수 있다.

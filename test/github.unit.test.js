@@ -72,3 +72,11 @@ test('볼 수 없으면 이유를 알린다', async () => {
   await assert.rejects(open({ [`${API}/commits?per_page=50`]: limited }).repo.commits(), /limit/);
   assert.throws(() => openGithub('../x/y'), /owner\/repo/);
 });
+
+test('파일 하나를 최신 커밋에서 읽는다', async () => {
+  const { repo } = open({ [`${RAW}/${C}/src/x.rs`]: 'now' });
+  assert.deepEqual(await repo.files('read:src/x.rs'), [{ path: 'src/x.rs', status: 'A' }]);
+  assert.deepEqual(await repo.contents('read:src/x.rs', 'src/x.rs'), { before: '', after: 'now' });
+  assert.equal(await repo.workFor('read:src/x.rs'), undefined);
+  await assert.rejects(repo.contents('read:nope.rs', 'nope.rs'), /No such file/);
+});

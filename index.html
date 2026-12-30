@@ -38,6 +38,9 @@
   #start { grid-column: 1 / -1; max-width: 520px; margin: 12vh auto; padding: 0 16px; font-size: 15px; }
   #start input, #start button { font: inherit; padding: 5px 9px; }
   [hidden] { display: none !important; }
+  .reading nav { display: none; } .reading #code { grid-column: 1 / -1; }
+  .reading .head { grid-template-columns: 1fr; } .reading .added .sign { color: inherit; } .reading .count { color: #90a4ae; }
+  .reading td.add { background: none; }
   .empty { padding: 24px; color: #78909c; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.55 ui-monospace, monospace; }
   col.n { width: 44px; }
@@ -63,6 +66,8 @@ import { get, live, ready } from './source.js';
 
 const $ = (selector) => document.querySelector(selector);
 const base = $('#base');
+const asked = new URLSearchParams(location.search).get('base') ?? '';
+const reading = () => base.value.startsWith('read:'); // 비교하지 않고 파일 하나를 읽는 중인지
 let files = [];
 let file = null; // 고른 파일 경로
 let drawn = null; // 화면에 그려진 파일 경로
@@ -108,7 +113,7 @@ function table(item) {
       const kind = index === undefined ? 'none' : pair.changed ? mark : '';
       return [el('td', { className: `n ${kind}`, textContent: index === undefined ? '' : index + 1 }), el('td', { className: kind, textContent: lines[index] ?? '' })];
     };
-    return el('tr', {}, ...side(pair.old, data.before, 'del'), ...side(pair.new, data.after, 'add'));
+    return el('tr', {}, ...(reading() ? [] : side(pair.old, data.before, 'del')), ...side(pair.new, data.after, 'add'));
   };
   const body = el('tbody');
   for (const part of fold(sideBySide(item.rows), 3)) {
@@ -119,7 +124,7 @@ function table(item) {
       body.append(line);
     }
   }
-  const cols = el('colgroup', {}, el('col', { className: 'n' }), el('col'), el('col', { className: 'n' }), el('col'));
+  const cols = el('colgroup', {}, ...(reading() ? [] : [el('col', { className: 'n' }), el('col')]), el('col', { className: 'n' }), el('col'));
   return el('table', {}, cols, body);
 }
 
@@ -168,11 +173,13 @@ function method(item) {
   };
   const count = el('span', { className: 'count' });
   if (item.status === 'changed' && item.before !== item.after && !item.body) count.append('signature only ');
-  if (item.added) count.append(el('span', { className: 'plus', textContent: `+${item.added} ` }));
+  if (reading()) count.append(`${item.added} lines`);
+  else if (item.added) count.append(el('span', { className: 'plus', textContent: `+${item.added} ` }));
   if (item.removed) count.append(el('span', { className: 'minus', textContent: `−${item.removed}` }));
-  const head = el('button', { className: 'head' },
-    el('span', { className: 'side' }, caret(), sign(item.before, parts?.[0], 'del')),
-    el('span', { className: 'side' }, sign(item.after, parts?.[1], 'ins'), count));
+  const now = sign(item.after, parts?.[1], 'ins');
+  const head = el('button', { className: 'head' }, ...(reading()
+    ? [el('span', { className: 'side' }, caret(), now, count)]
+    : [el('span', { className: 'side' }, caret(), sign(item.before, parts?.[0], 'del')), el('span', { className: 'side' }, now, count)]));
   if (item.note) head.append(noteLine('span', item.note, 'note'));
   return foldable(item.key, el('div', { className: `method ${item.status}` }), head, () => table(item));
 }
@@ -200,10 +207,12 @@ function drawCode() {
   }
   const { main, tests, still, outside } = layout(data.items, data.groups);
   const sum = (list, kind) => list.reduce((n, g) => n + g[kind].length, 0);
+  const word = reading() ? '' : ' changed';
   const nodes = main.flatMap(section);
-  if (outside.length) nodes.push(more('outside', `Outside methods · ${outside.length} changed`, () => outside.map(method)));
-  if (tests.length) nodes.push(more('tests', `Tests · ${sum(tests, 'changed')} changed`, () => tests.flatMap(section)));
+  if (outside.length) nodes.push(more('outside', `Outside methods · ${outside.length}${word}`, () => outside.map(method)));
+  if (tests.length) nodes.push(more('tests', `Tests · ${sum(tests, 'changed')}${word}`, () => tests.flatMap(section)));
   if (still.length) nodes.push(more('still', `Unchanged types · ${sum(still, 'same')} methods`, () => still.flatMap(section)));
+  document.body.classList.toggle('reading', reading());
   const top = $('#code').scrollTop;
   $('#code').replaceChildren(...nodes);
   $('#code').scrollTop = top;
@@ -274,7 +283,8 @@ async function loadCommits() {
   // 웹에는 지금 작업 중인 폴더가 없으니 커밋을 하나씩 본다
   const since = el('optgroup', { label: live ? 'Since' : 'Commits' }, ...commits.map((c) => new Option(`${c.id} ${c.subject}`, live ? c.id : `commit:${c.id}`)));
   const past = el('optgroup', { label: 'Explained work' }, ...works.map((w) => new Option(`${new Date(w.at).toLocaleDateString()} ${w.title}`, `work:${w.id}`)));
-  base.replaceChildren(...(live ? [new Option('Uncommitted changes', '')] : []), ...(works.length ? [past] : []), ...(commits.length ? [since] : []));
+  const file = asked.startsWith('read:') ? [new Option(`Reading ${asked.slice(5)}`, asked)] : [];
+  base.replaceChildren(...file, ...(live ? [new Option('Uncommitted changes', '')] : []), ...(works.length ? [past] : []), ...(commits.length ? [since] : []));
   base.value = value;
   if (base.selectedIndex < 0) base.selectedIndex = 0;
 }
@@ -294,7 +304,6 @@ base.onchange = () => {
 async function start() {
   await loadCommits();
   const last = base.querySelector('optgroup[label=Since] option')?.value;
-  const asked = new URLSearchParams(location.search).get('base');
   if (asked) base.value = asked;
   if (base.selectedIndex < 0) base.selectedIndex = 0;
   // 커밋까지 끝난 뒤에 열었으면 마지막 커밋을 보여준다

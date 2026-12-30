@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openRepo } from '../git.js';
@@ -85,4 +85,18 @@ test('서버가 파일 목록과 메서드별 변경을 준다', async (t) => {
   assert.equal(after[0], 'fn a() { 1 }');
   assert.equal((await get('/api/changes?base=&file=bin.dat')).binary, true);
   assert.equal((await fetch(`${url}/api/changes?base=&file=gone.rs`)).status, 400);
+});
+
+test('바뀌지 않은 파일도 하나 골라 읽는다', async (t) => {
+  const { dir, write } = await repo(t);
+  const r = openRepo(dir);
+  assert.deepEqual(r.files('read:./src/a.rs'), [{ path: 'src/a.rs', status: 'A' }]);
+  assert.deepEqual(r.contents('read:src/a.rs', 'src/a.rs'), { before: '', after: 'fn a() {}\nfn b() {}\n' });
+  assert.deepEqual(r.files(`read:${r.root}/src/a.rs`).map((f) => f.path), ['src/a.rs'], '전체 경로로도 고른다');
+  assert.equal(r.workFor('read:src/a.rs'), undefined);
+  await symlink(tmpdir(), join(dir, 'out'));
+  await write('src/late.rs', 'fn late() {}\n');
+  assert.equal(r.contents('read:src/late.rs', 'src/late.rs').after, 'fn late() {}\n');
+  for (const path of ['../x', '/etc/hosts', '.git/config', 'src', 'nope.rs', 'out/x']) assert.throws(() => r.files(`read:${path}`), /No such file/, path);
+  assert.throws(() => r.saveWork('read:src/a.rs', { summary: '', files: {} }), /Cannot/);
 });

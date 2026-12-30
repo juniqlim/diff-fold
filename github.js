@@ -63,7 +63,11 @@ export function openGithub(name, fetch = (url) => globalThis.fetch(url)) {
     return new Map(found.tree.filter((f) => f.type !== 'tree').map((f) => [f.path, f.sha]));
   }
 
+  // read:로 시작하면 비교하지 않고 최신 커밋의 파일 하나를 통째로 본다
+  const reading = (base) => /^read:(.+)$/s.exec(base)?.[1];
+
   async function files(base) {
+    if (reading(base)) return [{ path: reading(base), status: 'A' }];
     const { from, to } = await range(base);
     if (from !== EMPTY) {
       const found = await api(`compare/${from}...${to}?per_page=100`);
@@ -85,6 +89,11 @@ export function openGithub(name, fetch = (url) => globalThis.fetch(url)) {
     async contents(base, path) {
       const file = (await files(base)).find((f) => f.path === path);
       if (!file) throw new Error(`Not a changed file: ${path}`);
+      if (reading(base)) {
+        const after = await raw((await log())[0].sha, path);
+        if (!after) throw new Error(`No such file in this repository: ${path}`);
+        return { before: '', after };
+      }
       const { from, to } = await range(base);
       const [before, after] = await Promise.all([
         file.status === 'A' ? '' : raw(from, file.old ?? path),
@@ -93,6 +102,7 @@ export function openGithub(name, fetch = (url) => globalThis.fetch(url)) {
       return { before, after };
     },
     async workFor(base) {
+      if (reading(base)) return undefined;
       const { id, from, to } = await range(base);
       return (await works()).find((w) => (id ? w.id === id : w.from === from && w.to === to));
     },

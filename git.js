@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { newestFirst, readShared } from './shared.js';
 
 export function openRepo(dir) {
@@ -23,6 +23,19 @@ export function openRepo(dir) {
   const workId = (base) => /^work:([0-9a-f]+)$/.exec(base)?.[1];
   // commit:으로 시작하면 그 커밋 하나의 변경만 본다
   const single = (base) => /^commit:(.+)$/.exec(base)?.[1];
+
+  // read:로 시작하면 비교하지 않고 파일 하나를 통째로 본다. 저장소 밖과 .git은 내주지 않는다
+  const reading = (base) => /^read:(.+)$/s.exec(base)?.[1];
+  function readable(name) {
+    const path = relative(root, resolve(root, name));
+    const full = join(root, path);
+    const inside = (p) => p !== '' && !isAbsolute(p) && !/^(\.\.|\.git)(\/|$)/.test(p);
+    const stat = inside(path) && lstatSync(full, { throwIfNoEntry: false });
+    if (!stat || !(stat.isFile() || stat.isSymbolicLink()) || !inside(relative(realpathSync(root), join(realpathSync(dirname(full)), basename(full))))) {
+      throw new Error(`No such file in this repository: ${name}`);
+    }
+    return path;
+  }
 
   // 비교의 이전 쪽. base가 비면 마지막 커밋, 아니면 그 커밋의 바로 앞
   function from(base) {
@@ -55,6 +68,7 @@ export function openRepo(dir) {
   }
 
   function files(base) {
+    if (reading(base)) return [{ path: readable(reading(base)), status: 'A' }]; // 모두 새 줄로 치면 빠짐없이 보인다
     const end = to(base);
     const words = git('diff', '--name-status', '--no-ext-diff', '-z', '-M', from(base), ...(end ? [end] : []), '--').split('\0');
     const list = [];
@@ -138,6 +152,7 @@ export function openRepo(dir) {
   // 같은 곳에서 시작한 작업을 다시 저장하면 바꾸고, 아니면 쌓는다
   function saveWork(base, { summary, files }) {
     if (workId(base)) throw new Error('Cannot change a saved work');
+    if (reading(base)) throw new Error('Cannot explain a file that is only read');
     const start = from(base);
     const end = to(base);
     const list = ownWorks();
@@ -213,6 +228,7 @@ export function openRepo(dir) {
     fetch,
     // 이 비교에 맞는 설명. 더 앞에서부터 보면 다른 작업이 섞이므로 시작이 같을 때만 맞다
     workFor(base) {
+      if (reading(base)) return undefined;
       const id = workId(base);
       if (id) return works().find((w) => w.id === id);
       const start = from(base);
