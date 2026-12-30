@@ -8,7 +8,7 @@ const here = (name) => new URL(name, import.meta.url);
 // 버전마다 폴더를 나눠, 배포 직후 옛 파일과 새 파일이 섞이지 않게 한다
 const code = join(out, version);
 mkdirSync(code, { recursive: true });
-for (const name of ['changes.js', 'compare.js', 'github.js', 'javascript.js', 'notes.js', 'routes.js', 'shared.js', 'symbols.js', 'syntax.js', 'view.js']) cpSync(here(name), join(code, name));
+for (const name of ['changes.js', 'classes.js', 'compare.js', 'github.js', 'javascript.js', 'notes.js', 'routes.js', 'shared.js', 'symbols.js', 'syntax.js', 'view.js']) cpSync(here(name), join(code, name));
 cpSync(here('source-web.js'), join(code, 'source.js'));
 const modules = {
   'web-tree-sitter': 'web-tree-sitter/web-tree-sitter.js',

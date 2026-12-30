@@ -1,3 +1,4 @@
+import { java } from './classes.js';
 import { javascript } from './javascript.js';
 import { Language, Parser } from 'web-tree-sitter';
 
@@ -48,6 +49,7 @@ function rust(root) {
 
 const js = { wasm: 'tree-sitter-javascript/tree-sitter-javascript.wasm', extract: javascript };
 const languages = {
+  '.java': { wasm: 'tree-sitter-java/tree-sitter-java.wasm', extract: java },
   '.rs': { wasm: 'tree-sitter-rust/tree-sitter-rust.wasm', extract: rust },
   ...Object.fromEntries(['.ts', '.mts', '.cts'].map((ext) => [ext, { wasm: 'tree-sitter-typescript/tree-sitter-typescript.wasm', extract: javascript }])),
   '.tsx': { wasm: 'tree-sitter-typescript/tree-sitter-tsx.wasm', extract: javascript },
