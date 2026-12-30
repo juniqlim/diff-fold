@@ -2,23 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-// 원격에서 받은 설명은 믿을 수 없으니 모양을 확인하고, 틀리면 null이다
-function readShared(id, text) {
-  try {
-    const { at, summary, from, to, files } = JSON.parse(text);
-    const sha = /^[0-9a-f]{40,64}$/;
-    const notes = isObject(files) && Object.values(files).every((f) => isObject(f)
-      && Object.values(f).every((n) => isObject(n) && typeof n.text === 'string' && typeof n.mark === 'string'));
-    return notes && typeof summary === 'string' && sha.test(from) && sha.test(to) && !Number.isNaN(Date.parse(at))
-      ? { id, at, summary, from, to, files } : null;
-  } catch {
-    return null;
-  }
-}
+import { basename, join, resolve } from 'node:path';
+import { newestFirst, readShared } from './shared.js';
 
 export function openRepo(dir) {
   const run = (cwd, args, { env = process.env, input = '' } = {}) => execFileSync('git', ['-C', cwd, ...args], { env, input, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -96,12 +81,20 @@ export function openRepo(dir) {
   // 설명은 .git 안에 두어 변경이나 커밋에 섞이지 않게 하고, 워크트리를 지워도 남게 함께 쓰는 곳에 둔다
   const worksFile = join(resolve(root, git('rev-parse', '--git-common-dir').replace(/\n$/, '')), 'diff-fold.json');
 
+  function readNote(id, text) {
+    try {
+      return readShared({ ...JSON.parse(text), id });
+    } catch {
+      return null;
+    }
+  }
+
   const read = new Map(); // 받은 설명의 내용. 해시가 같으면 다시 읽지 않는다
   function shared() {
     return git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/diff-fold/*/note').split('\n').filter(Boolean).map((line) => {
       const [ref, hash] = line.split(' ');
       const id = /^refs\/diff-fold\/([0-9a-f]+)\/note$/.exec(ref)?.[1];
-      if (id && !read.has(hash)) read.set(hash, readShared(id, attempt('cat-file', 'blob', hash)));
+      if (id && !read.has(hash)) read.set(hash, readNote(id, attempt('cat-file', 'blob', hash)));
       return id ? read.get(hash) : null;
     }).filter(Boolean);
   }
@@ -110,7 +103,7 @@ export function openRepo(dir) {
   function works() {
     const own = ownWorks();
     const ids = new Set(own.map((w) => w.id));
-    return [...own, ...shared().filter((w) => !ids.has(w.id))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    return newestFirst([...own, ...shared().filter((w) => !ids.has(w.id))]);
   }
 
   function ownWorks() {
@@ -168,6 +161,16 @@ export function openRepo(dir) {
     return found;
   }
 
+  const write = (value) => run(root, ['hash-object', '-w', '--stdin'], { input: JSON.stringify(value) }).trim();
+
+  // 웹에서는 설명마다 따로 읽으면 GitHub의 조회 제한에 걸리니 커밋 하나에 묶는다
+  function bundle(list) {
+    const files = run(root, ['mktree'], { input: `100644 blob ${write(list)}\tworks.json\n` }).trim();
+    const who = { NAME: 'diff-fold', EMAIL: 'diff-fold@localhost' };
+    const env = { ...process.env, ...Object.fromEntries(Object.entries(who).flatMap(([k, v]) => [[`GIT_AUTHOR_${k}`, v], [`GIT_COMMITTER_${k}`, v]])) };
+    return run(root, ['commit-tree', files, '-m', 'diff-fold notes'], { env }).trim();
+  }
+
   // 코드는 올리지 않고, 이미 원격에 있는 커밋의 번호와 설명만 올린다
   function share(ids) {
     const list = ownWorks();
@@ -179,21 +182,25 @@ export function openRepo(dir) {
       if (!git('for-each-ref', '--contains', end, '--format=%(refname)', 'refs/remotes/origin').trim()) {
         throw new Error(`Push ${end.slice(0, 7)} first: ${summary.split('\n')[0]}`);
       }
-      const text = JSON.stringify({ at, summary, from: start, to: end, files: texts });
-      return { id, ref: `refs/diff-fold/${id}/note`, hash: run(root, ['hash-object', '-w', '--stdin'], { input: text }).trim() };
+      const note = { at, summary, from: start, to: end, files: texts };
+      return { id, note: { id, ...note }, ref: `refs/diff-fold/${id}/note`, hash: write(note) };
     });
-    git('push', 'origin', ...notes.map(({ ref, hash }) => `+${hash}:${ref}`));
+    fetchNotes(); // 다른 곳에서 올린 것까지 묶는다
+    const all = new Map([...shared(), ...notes.map(({ note }) => note)].map((w) => [w.id, w]));
+    git('push', 'origin', ...notes.map(({ ref, hash }) => `+${hash}:${ref}`), `+${bundle([...all.values()])}:refs/diff-fold/all`);
     for (const { ref, hash } of notes) git('update-ref', ref, hash);
     return notes.map(({ id }) => id);
   }
 
+  const fetchNotes = () => git('fetch', 'origin', '+refs/diff-fold/*/note:refs/diff-fold/*/note');
   function fetch() {
     git('fetch', 'origin');
-    git('fetch', 'origin', '+refs/diff-fold/*/note:refs/diff-fold/*/note');
+    fetchNotes();
   }
 
   return {
     root,
+    name: basename(root),
     works,
     ownWorks,
     saveWork,

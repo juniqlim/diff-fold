@@ -45,6 +45,10 @@ test('푸시한 작업의 설명을 올리면 다른 곳에서 받아 본다', a
   assert.doesNotMatch(all, /PRIVATE|private\.txt/, '커밋하지 않은 파일은 올라가지 않는다');
   assert.ok(!all.includes(mine), '내 컴퓨터의 경로는 올라가지 않는다');
 
+  const listed = JSON.parse(gitIn(remote)('show', 'refs/diff-fold/all:works.json'));
+  assert.deepEqual(listed.map((w) => w.summary), ['고침'], '웹에서 한 번에 읽도록 묶어 둔다');
+  assert.doesNotMatch(gitIn(remote)('log', '-1', '--format=%an %ae %cn %ce', 'refs/diff-fold/all'), /t@t/);
+
   gitIn(top)('clone', '-q', remote, other);
   assert.deepEqual(openRepo(other).works(), []);
   const fetched = note('', 'fetch', other);
@@ -58,8 +62,15 @@ test('푸시한 작업의 설명을 올리면 다른 곳에서 받아 본다', a
   assert.deepEqual(after, ['fn a() { 1 }'], '그 작업이 커밋된 때의 코드다');
   assert.deepEqual(items[0].note, { text: '1을 돌려준다', stale: false });
 
+  await writeFile(join(other, 'a.rs'), 'fn a() { 3 }\n');
+  assert.equal(note('{"summary":"남의 것"}', 'save', other).status, 0);
+  gitIn(other)('commit', '-qam', 'fourth');
+  gitIn(other)('push', '-q');
+  assert.equal(note('', 'share', other).status, 0);
+  assert.equal(JSON.parse(gitIn(remote)('show', 'refs/diff-fold/all:works.json')).length, 2, '다른 곳에서 올린 것을 지우지 않는다');
+
   note('', 'fetch', mine);
-  assert.equal(openRepo(mine).works().length, 1, '내 것을 받아도 두 번 나오지 않는다');
+  assert.equal(openRepo(mine).works().length, 2, '내 것을 받아도 두 번 나오지 않는다');
 });
 
 test('커밋하거나 푸시하지 않은 작업은 올리지 않는다', async (t) => {
