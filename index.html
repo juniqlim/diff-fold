@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>diff-lens</title>
+<title>diff-fold</title>
 <style>
   body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 230px 1fr; font: 13px/1.5 system-ui, sans-serif; color: #222; }
   header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 5px 12px; border-bottom: 1px solid #cfd8dc; }
@@ -249,7 +249,7 @@ async function guard(work) {
 async function loadCommits() {
   const { name, commits } = await get('/api/repo');
   $('#repo').textContent = name;
-  document.title = `${name} – diff-lens`;
+  document.title = `${name} – diff-fold`;
   const text = JSON.stringify(commits);
   if (text === shown.commits) return;
   shown.commits = text;
