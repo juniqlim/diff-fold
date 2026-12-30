@@ -68,7 +68,7 @@ export function outline(items) {
   return [...groups.values()].sort((a, b) => rank(a) - rank(b));
 }
 
-export const isType = (item) => ['struct', 'enum', 'union', 'class'].includes(item.kind);
+export const isType = (item) => ['struct', 'enum', 'union', 'class', 'interface'].includes(item.kind);
 const isOutside = (item) => item.name === null || isType(item) || ['const', 'static', 'type'].includes(item.kind);
 
 // 책임을 먼저 읽도록 선언과 import는 outside로 모은다. notes는 타입별 설명이다

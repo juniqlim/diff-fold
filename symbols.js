@@ -49,8 +49,11 @@ function rust(root) {
 const js = { wasm: 'tree-sitter-javascript/tree-sitter-javascript.wasm', extract: javascript };
 const languages = {
   '.rs': { wasm: 'tree-sitter-rust/tree-sitter-rust.wasm', extract: rust },
+  ...Object.fromEntries(['.ts', '.mts', '.cts'].map((ext) => [ext, { wasm: 'tree-sitter-typescript/tree-sitter-typescript.wasm', extract: javascript }])),
+  '.tsx': { wasm: 'tree-sitter-typescript/tree-sitter-tsx.wasm', extract: javascript },
   ...Object.fromEntries(['.js', '.mjs', '.cjs', '.jsx'].map((ext) => [ext, js])),
 };
+export const wasms = [...new Set(Object.values(languages).map((l) => l.wasm))];
 const parsers = new Map();
 
 async function parserFor(ext) {

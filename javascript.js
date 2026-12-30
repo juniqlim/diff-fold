@@ -1,7 +1,12 @@
+import { field, lines, members, parts } from './syntax.js';
+
 const functions = new Set(['function_declaration', 'generator_function_declaration', 'function_expression', 'generator_function', 'arrow_function', 'method_definition']);
-const classes = new Set(['class_declaration', 'class']);
-const field = (node, name) => node?.childForFieldName(name) ?? null;
-const lines = (node) => node.endPosition.row - node.startPosition.row + 1;
+const classes = new Set(['class_declaration', 'abstract_class_declaration', 'class']);
+// 본문이 없거나 안을 나누지 않는 TypeScript의 선언
+const declarations = {
+  interface_declaration: 'interface', enum_declaration: 'enum', type_alias_declaration: 'type',
+  function_signature: 'fn', method_signature: 'fn', abstract_method_signature: 'fn',
+};
 
 // 이름이 붙은 함수나 클래스면 { name, kind, code }. code는 본문을 가진 노드다
 function named(node) {
@@ -9,13 +14,20 @@ function named(node) {
     const kind = functions.has(code?.type) ? 'fn' : classes.has(code?.type) ? 'class' : null;
     return kind && name ? { name, kind, code } : null;
   };
+  if (Object.hasOwn(declarations, node.type)) return { name: field(node, 'name').text, kind: declarations[node.type], code: node };
   switch (node.type) {
+    case 'ambient_declaration':
+      return node.namedChildren[0] ? named(node.namedChildren[0]) : null;
+    case 'internal_module': case 'module':
+      return { name: field(node, 'name').text, kind: 'namespace', code: node };
     case 'export_statement': {
       const inner = field(node, 'declaration');
       return inner ? named(inner) : as('default', field(node, 'value'));
     }
-    case 'function_declaration': case 'generator_function_declaration': case 'class_declaration': case 'method_definition':
+    case 'function_declaration': case 'generator_function_declaration': case 'class_declaration': case 'abstract_class_declaration': case 'method_definition':
       return as(field(node, 'name')?.text ?? 'default', node);
+    case 'public_field_definition':
+      return as(field(node, 'name')?.text, field(node, 'value'));
     case 'field_definition':
       return as(field(node, 'property')?.text, field(node, 'value'));
     case 'pair':
@@ -27,6 +39,7 @@ function named(node) {
     case 'expression_statement': {
       const inner = node.namedChildren[0];
       if (inner?.type === 'assignment_expression') return as(field(inner, 'left').text, field(inner, 'right'));
+      if (inner?.type === 'internal_module') return named(inner);
       return inner?.type === 'call_expression' ? testCase(inner) : null;
     }
     default:
@@ -54,16 +67,7 @@ export function javascript(root) {
   const list = [];
   // place는 지금 보는 곳이 파일의 맨 위(top), 클래스(class), 테스트 묶음(tests), 함수 안(inside) 중 어디인지다
   const walk = (parent, path, place) => {
-    let lead = null; // 바로 위에 붙은 주석은 그 함수에 넣는다
-    let last = null;
-    for (const node of parent.namedChildren) {
-      if (node.type === 'comment') {
-        if (last?.endPosition.row !== node.startPosition.row) lead ??= node; // 앞줄 끝에 붙은 말은 뒤의 것이 아니다
-        continue;
-      }
-      const first = lead ?? node;
-      lead = null;
-      last = node;
+    for (const [first, node] of members(parent, ['comment', 'decorator'])) {
       let found = named(node) ?? (place === 'top' ? constant(node) : null);
       if (found?.kind === 'test' && !['top', 'tests'].includes(place)) found = null;
       if (place === 'inside' && lines(node) === 1) continue; // 함수 안의 한 줄짜리는 나눌 만큼 크지 않다
@@ -74,11 +78,11 @@ export function javascript(root) {
       const { name, kind, code } = found;
       const at = path ? `${path}::${name}` : name;
       const body = field(code, 'body');
-      const start = node.startIndex;
-      const symbol = {
-        group: path, name, kind, start: first.startPosition.row, end: node.endPosition.row,
-        signature: body ? node.text.slice(0, body.startIndex - start) : node.text, body: body?.text ?? '',
-      };
+      if (kind === 'namespace') {
+        if (body) walk(body, at, 'top');
+        continue;
+      }
+      const symbol = { group: path, name, kind, start: first.startPosition.row, end: node.endPosition.row, ...parts(node, body) };
       const index = list.push(symbol);
       if (kind === 'test') {
         symbol.group = path || 'tests';
@@ -86,7 +90,9 @@ export function javascript(root) {
       } else if (kind === 'class') {
         symbol.group = at;
         walk(body, at, 'class');
-      } else {
+      } else if (kind === 'interface' || kind === 'enum') {
+        symbol.group = at;
+      } else if (body || kind === 'const') {
         walk(body ?? node, at, 'inside');
         if (list.length > index && kind === 'fn') symbol.group = at; // 안쪽 함수가 있으면 한 묶음으로 보인다
       }
