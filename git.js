@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { newestFirst, readShared } from './shared.js';
@@ -121,7 +121,12 @@ export function openRepo(dir) {
     try {
       const index = join(dir, 'index');
       const using = resolve(root, git('rev-parse', '--git-path', 'index').replace(/\n$/, ''));
-      if (existsSync(using)) copyFileSync(using, index);
+      if (existsSync(using)) {
+        copyFileSync(using, index);
+        // git은 색인보다 늦게 바뀐 파일만 다시 읽는다. 복사한 시각이 남으면 방금 바뀐 파일을 놓친다
+        const { atimeMs, mtimeMs } = statSync(using);
+        utimesSync(index, atimeMs / 1000, mtimeMs / 1000);
+      }
       const env = { ...process.env, GIT_INDEX_FILE: index };
       run(root, ['add', '-A'], { env });
       return run(root, ['write-tree'], { env }).trim();

@@ -153,3 +153,15 @@ test('지난 커밋 하나에도 설명을 단다', async (t) => {
   assert.equal(work.at, git('log', '-1', '--format=%cI', second).trim(), '목록에서 커밋한 때의 자리에 놓인다');
   assert.throws(() => r.files('commit:nope'), /Unknown commit/);
 });
+
+test('같은 1초 안에 글자 수 그대로 바뀐 파일도 바뀐 대로 보관한다', async (t) => {
+  const { dir, git } = await repo(t);
+  await new Promise((r) => setTimeout(r, 1050 - (Date.now() % 1000))); // 1초의 첫머리에 맞춘다
+  await writeFile(join(dir, 'a.rs'), 'fn a() { 5 }\nfn b() {}\n');
+  git('add', '.');
+  await writeFile(join(dir, 'a.rs'), 'fn a() { 6 }\nfn b() {}\n');
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(note('{"summary":"x"}', 'save', dir).status, 0);
+  const r = openRepo(dir);
+  assert.match(r.contents(`work:${r.works()[0].id}`, 'a.rs').after, /6/);
+});
