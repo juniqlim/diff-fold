@@ -2,6 +2,10 @@
 
 에이전트가 고친 코드를 메서드 단위로 보는 읽기 전용 뷰어.
 
+**웹에서:** 공개 GitHub 저장소라면 설치 없이 https://diff.juniq.im/juniqlim/diff-fold 처럼 주소에 저장소를 붙여 연다. 커밋과 올려 둔 설명을 볼 수 있다. 브라우저가 GitHub에서 직접 읽고, GitHub는 로그인 없는 조회를 시간당 60번으로 제한한다.
+
+**로컬에서:** 커밋 안 한 변경까지 본다.
+
 ```bash
 npm install --ignore-scripts
 npm start -- /path/to/repo
@@ -31,4 +35,4 @@ node note.js share /path/to/repo all  # origin에 올린다
 node note.js fetch /path/to/repo      # origin에서 받는다
 ```
 
-이 저장소도 커밋마다 설명을 달아 두었다. 받은 뒤 뷰어의 `Explained work`에서 고르면 보인다.
+이 저장소도 커밋마다 설명을 달아 두었다. [웹에서 보기](https://diff.juniq.im/juniqlim/diff-fold)

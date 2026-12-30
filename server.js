@@ -1,24 +1,19 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
 import { readFileSync, realpathSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compare, summary } from './compare.js';
 import { openRepo } from './git.js';
-import { supports } from './symbols.js';
+import { routes as routesOf } from './routes.js';
 
 const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
+  '/source.js': ['source-local.js', 'text/javascript; charset=utf-8'],
   '/view.js': ['view.js', 'text/javascript; charset=utf-8'],
 };
 
 export function createApp(repo) {
-  const routes = {
-    '/api/repo': () => ({ name: basename(repo.root), root: repo.root, commits: repo.commits(), works: repo.works().map(({ id, at, summary: text }) => ({ id, at, title: text.split('\n')[0] })) }),
-    '/api/files': (query) => repo.files(query.get('base') ?? '').sort((a, b) => supports(b.path) - supports(a.path)),
-    '/api/summary': (query) => ({ text: summary(repo, query.get('base') ?? '') }),
-    '/api/changes': (query) => compare(repo, query.get('base') ?? '', query.get('file')),
-  };
+  const routes = routesOf(repo);
 
   return createServer(async (req, res) => {
     const send = (status, body, type = 'application/json; charset=utf-8') => {

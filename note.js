@@ -14,7 +14,7 @@ import { isChanged, stamp, targets } from './notes.js';
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 async function list(repo, base) {
-  const whole = summary(repo, base);
+  const whole = await summary(repo, base);
   if (whole) console.log(`summary\t${whole.replace(/\s+/g, ' ')}`);
   for (const { path } of repo.files(base)) {
     const { items, groups } = await compare(repo, base, path);
@@ -39,7 +39,7 @@ async function save(repo, base) {
   const notes = { summary: whole?.trim() ?? '', files: {} };
   for (const [path, texts] of Object.entries(files)) {
     const { items, after } = await compare(repo, base, path);
-    notes.files[path] = stamp(texts, items, after);
+    notes.files[path] = await stamp(texts, items, after);
   }
   repo.saveWork(base, notes); // 전부 맞을 때만 쓴다
 }

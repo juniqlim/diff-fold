@@ -35,6 +35,9 @@
   .note.stale { color: #90a4ae; } .note em { margin-right: 6px; color: #9a6700; font-style: normal; font-size: 12px; }
   .more { display: block; width: 100%; padding: 4px 12px; border: 0; background: #f7f9fa; color: #607d8b; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
   .more:hover { background: #e8eef1; }
+  #start { grid-column: 1 / -1; max-width: 520px; margin: 12vh auto; padding: 0 16px; font-size: 15px; }
+  #start input, #start button { font: inherit; padding: 5px 9px; }
+  [hidden] { display: none !important; }
   .empty { padding: 24px; color: #78909c; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.55 ui-monospace, monospace; }
   col.n { width: 44px; }
@@ -47,8 +50,16 @@
 <header><strong id="repo"></strong><select id="base" aria-label="Compare from"></select><button id="summary" aria-expanded="false" hidden></button><span id="error" role="alert"></span></header>
 <nav id="files" aria-label="Changed files"></nav>
 <main id="code"></main>
+<form id="start" hidden>
+  <h1>diff-fold</h1>
+  <p>Read what a coding agent changed, method by method, with short notes on what each change does and why.</p>
+  <input name="repo" placeholder="owner/repo" aria-label="Public GitHub repository" required pattern="[\w.\-]+/[\w.\-]+"> <button>Open</button>
+  <p>Try <a href="/?repo=juniqlim/diff-fold">juniqlim/diff-fold</a>. Everything is read from GitHub by your browser.<br>
+  To see uncommitted changes, <a href="https://github.com/juniqlim/diff-fold">run it on your computer</a>.</p>
+</form>
 <script type="module">
 import { fold, layout, sideBySide, wordDiff } from './view.js';
+import { get, live, ready } from './source.js';
 
 const $ = (selector) => document.querySelector(selector);
 const base = $('#base');
@@ -65,13 +76,6 @@ function el(tag, props = {}, ...children) {
   node.append(...children);
   return node;
 }
-async function get(path, query = {}) {
-  const res = await fetch(`${path}?${new URLSearchParams(query)}`);
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error);
-  return body;
-}
-
 function drawFiles() {
   const nodes = [];
   let dir = '';
@@ -266,34 +270,47 @@ async function loadCommits() {
   if (text === shown.commits) return;
   shown.commits = text;
   const value = base.value;
-  const since = el('optgroup', { label: 'Since' }, ...commits.map((c) => new Option(`${c.id} ${c.subject}`, c.id)));
+  // 웹에는 지금 작업 중인 폴더가 없으니 커밋을 하나씩 본다
+  const since = el('optgroup', { label: live ? 'Since' : 'Commits' }, ...commits.map((c) => new Option(`${c.id} ${c.subject}`, live ? c.id : `commit:${c.id}`)));
   const past = el('optgroup', { label: 'Explained work' }, ...works.map((w) => new Option(`${new Date(w.at).toLocaleDateString()} ${w.title}`, `work:${w.id}`)));
-  base.replaceChildren(new Option('Uncommitted changes', ''), ...(works.length ? [past] : []), ...(commits.length ? [since] : []));
+  base.replaceChildren(...(live ? [new Option('Uncommitted changes', '')] : []), ...(works.length ? [past] : []), ...(commits.length ? [since] : []));
   base.value = value;
-  if (base.selectedIndex < 0) base.value = '';
+  if (base.selectedIndex < 0) base.selectedIndex = 0;
 }
 
 $('#summary').onclick = ({ currentTarget: me }) => me.setAttribute('aria-expanded', me.getAttribute('aria-expanded') !== 'true');
 base.onchange = () => {
+  if (!live) { // 보고 있는 것을 주소로 나눌 수 있게 한다
+    const query = new URLSearchParams(location.search);
+    query.set('base', base.value);
+    history.replaceState(null, '', `?${query}`);
+  }
   file = drawn = null;
   opened.clear();
   shown = { ...shown, files: '', data: '' };
   guard(refresh);
 };
-await guard(async () => {
+async function start() {
   await loadCommits();
   const last = base.querySelector('optgroup[label=Since] option')?.value;
   const asked = new URLSearchParams(location.search).get('base');
   if (asked) base.value = asked;
-  if (base.selectedIndex < 0) base.value = '';
+  if (base.selectedIndex < 0) base.selectedIndex = 0;
   // 커밋까지 끝난 뒤에 열었으면 마지막 커밋을 보여준다
-  if (!base.value && !(await get('/api/files', { base: '' })).length && last) base.value = last;
+  if (live && !base.value && !(await get('/api/files', { base: '' })).length && last) base.value = last;
   await refresh();
-});
-(async function poll() {
+}
+async function poll() {
   await new Promise((r) => setTimeout(r, 1500));
   if (!document.hidden) await guard(async () => { await loadCommits(); await refresh(); });
   poll();
-})();
+}
+if (ready) {
+  await guard(start);
+  if (live) poll();
+} else {
+  for (const id of ['#base', '#files', '#code']) $(id).hidden = true;
+  $('#start').hidden = false;
+}
 </script>
 </html>

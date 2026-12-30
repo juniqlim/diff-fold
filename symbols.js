@@ -1,8 +1,7 @@
-import { createRequire } from 'node:module';
-import { extname } from 'node:path';
 import { Language, Parser } from 'web-tree-sitter';
 
-const require = createRequire(import.meta.url);
+// node:path는 브라우저에 없다
+const extname = (path) => /[^/](\.[^./]*)$/.exec(path)?.[1] ?? '';
 
 const rustKinds = {
   function_item: 'fn', function_signature_item: 'fn', struct_item: 'struct', enum_item: 'enum', union_item: 'union',
@@ -56,7 +55,7 @@ async function parserFor(ext) {
     parsers.set(ext, (async () => {
       await Parser.init();
       const parser = new Parser();
-      parser.setLanguage(await Language.load(require.resolve(languages[ext].wasm)));
+      parser.setLanguage(await Language.load(new URL(import.meta.resolve(languages[ext].wasm))));
       return parser;
     })());
   }
