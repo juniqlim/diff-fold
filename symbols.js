@@ -50,7 +50,11 @@ function rust(root) {
 
 const js = { wasm: 'tree-sitter-javascript/tree-sitter-javascript.wasm', extract: javascript };
 const python3 = { wasm: 'tree-sitter-python/tree-sitter-python.wasm', extract: python };
-const kotlins = { wasm: '@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm', extract: kotlin };
+const kotlins = {
+  wasm: '@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm', extract: kotlin,
+  // 코틀린 파서는 "{ fun a() }"처럼 한 줄에 닫는 선언을 틀리게 읽는다. 글자 위치가 밀리지 않게 빈칸을 ;로 바꾼다
+  repair: (text) => text.replace(/(?<=[^\s{])[ \t](?=\})/g, ';'),
+};
 const languages = {
   '.kt': kotlins,
   '.kts': kotlins,
@@ -82,9 +86,17 @@ export const supports = (file) => Object.hasOwn(languages, extname(file));
 export async function symbolsOf(file, text) {
   const ext = extname(file);
   if (!supports(file)) return [];
-  const tree = (await parserFor(ext)).parse(text.endsWith('\n') ? text : `${text}\n`); // 코틀린 파서는 끝에 줄바꿈이 없으면 틀린다
+  const { extract, repair } = languages[ext];
+  const parser = await parserFor(ext);
+  let tree = parser.parse(text.endsWith('\n') ? text : `${text}\n`); // 코틀린 파서는 끝에 줄바꿈이 없으면 틀린다
   try {
-    return languages[ext].extract(tree.rootNode).map((s) => ({ ...s, signature: oneLine(s.signature) }));
+    if (repair && tree.rootNode.hasError) {
+      const again = parser.parse(`${repair(text)}\n`);
+      const better = !again.rootNode.hasError;
+      (better ? tree : again).delete();
+      if (better) tree = again;
+    }
+    return extract(tree.rootNode).map((s) => ({ ...s, signature: oneLine(s.signature) }));
   } finally {
     tree.delete();
   }

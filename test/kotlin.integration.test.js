@@ -51,3 +51,12 @@ test('파일 끝에 줄바꿈이 없어도 읽고, 테스트를 묶는다', asyn
   assert.deepEqual(await brief('internal class ATest {\n    @Test\n    fun `더하기 한다`() {\n        check { A("가") }.ok()\n    }\n}'),
     [['tests::ATest', 'ATest', 'class', 1, 6], ['tests::ATest', '더하기 한다', 'fn', 2, 5]]);
 });
+
+test('한 줄에 다 쓴 선언이 있어도 나눈다', async () => {
+  const code = 'interface I { fun w() }\nenum class E { ONE, TWO; fun q() {} }\nobject O { fun m() { "a }".run { it } } }\nclass Z {\n    fun after() { }\n}\n';
+  assert.deepEqual(await brief(code), [
+    ['I', 'I', 'interface', 1, 1], ['I', 'w', 'fn', 1, 1], ['E', 'E', 'enum', 2, 2], ['E', 'q', 'fn', 2, 2],
+    ['O', 'O', 'class', 3, 3], ['O', 'm', 'fn', 3, 3], ['Z', 'Z', 'class', 4, 6], ['Z', 'after', 'fn', 5, 5],
+  ]);
+  assert.deepEqual((await symbolsOf('a.kt', code)).map((s) => s.signature).slice(0, 2), ['interface I', 'fun w()']);
+});
