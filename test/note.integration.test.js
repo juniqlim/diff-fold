@@ -91,3 +91,45 @@ test('설명은 쓸 때와 같은 곳에서부터 비교할 때만 보인다', a
   assert.match(note('', 'list', dir, second).stdout, /고침/);
   assert.doesNotMatch(note('', 'list', dir, first).stdout, /고침/, '다른 작업이 섞인 비교에는 메서드 설명도 붙이지 않는다');
 });
+
+test('작업마다 당시 코드와 설명이 쌓여, 커밋이 쌓인 뒤에도 그대로 볼 수 있다', async (t) => {
+  const { dir, git } = await repo(t);
+  const get = async (port, path) => (await fetch(`http://127.0.0.1:${port}${path}`)).json();
+  const port = await serve(t, dir);
+  await writeFile(join(dir, 'new.rs'), 'fn n() {}\n');
+  const save = (text) => {
+    const result = note(JSON.stringify({ summary: `${text}\n자세히`, files: { 'a.rs': { a: text } } }), 'save', dir);
+    assert.equal(result.status, 0, result.stderr);
+  };
+  save('초안');
+  save('첫 작업');
+  assert.equal(git('status', '--porcelain'), ' M a.rs\n?? new.rs\n', '스테이징을 건드리지 않는다');
+  git('add', '.');
+  git('commit', '-qm', 'second');
+  await writeFile(join(dir, 'a.rs'), 'fn a() { 3 }\nfn b() {}\n');
+  save('둘째 작업');
+  git('commit', '-qam', 'third');
+
+  const { works } = await get(port, '/api/repo');
+  assert.deepEqual(works.map((w) => w.title), ['둘째 작업', '첫 작업'], '같은 작업을 다시 저장하면 바꾸고, 새 작업은 쌓는다');
+  const base = `work:${works[1].id}`;
+  assert.deepEqual((await get(port, `/api/files?base=${base}`)).map((f) => [f.path, f.status]), [['a.rs', 'M'], ['new.rs', 'A']]);
+  assert.equal((await get(port, `/api/summary?base=${base}`)).text, '첫 작업\n자세히');
+  const { items, after } = await get(port, `/api/changes?base=${base}&file=a.rs`);
+  assert.equal(after[0], 'fn a() { 1 }', '당시 코드가 나온다');
+  assert.deepEqual(items[0].note, { text: '첫 작업', stale: false });
+  assert.equal(note('{"summary":"x"}', 'save', dir, base).status, 1, '지난 작업에는 덮어쓰지 않는다');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/files?base=work:zzz`)).status, 400);
+});
+
+test('워크트리에서 한 작업은 워크트리를 지워도 남고, 다른 워크트리의 작업을 덮지 않는다', async (t) => {
+  const { dir, git } = await repo(t);
+  note('{"summary":"원래 폴더"}', 'save', dir);
+  const tree = `${dir}-tree`;
+  git('worktree', 'add', '-q', '--detach', tree);
+  t.after(() => rm(tree, { recursive: true, force: true }));
+  await writeFile(join(tree, 'a.rs'), 'fn a() { 9 }\nfn b() {}\n');
+  assert.equal(note('{"summary":"워크트리"}', 'save', tree).status, 0);
+  git('worktree', 'remove', '--force', tree);
+  assert.deepEqual(openRepo(dir).works().map((w) => w.summary), ['워크트리', '원래 폴더']);
+});

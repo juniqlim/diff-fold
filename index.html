@@ -259,15 +259,16 @@ async function guard(work) {
 }
 
 async function loadCommits() {
-  const { name, commits } = await get('/api/repo');
+  const { name, commits, works } = await get('/api/repo');
   $('#repo').textContent = name;
   document.title = `${name} – diff-fold`;
-  const text = JSON.stringify(commits);
+  const text = JSON.stringify([commits, works]);
   if (text === shown.commits) return;
   shown.commits = text;
   const value = base.value;
   const since = el('optgroup', { label: 'Since' }, ...commits.map((c) => new Option(`${c.id} ${c.subject}`, c.id)));
-  base.replaceChildren(new Option('Uncommitted changes', ''), ...(commits.length ? [since] : []));
+  const past = el('optgroup', { label: 'Explained work' }, ...works.map((w) => new Option(`${new Date(w.at).toLocaleDateString()} ${w.title}`, `work:${w.id}`)));
+  base.replaceChildren(new Option('Uncommitted changes', ''), ...(works.length ? [past] : []), ...(commits.length ? [since] : []));
   base.value = value;
   if (base.selectedIndex < 0) base.value = '';
 }
@@ -281,11 +282,12 @@ base.onchange = () => {
 };
 await guard(async () => {
   await loadCommits();
+  const last = base.querySelector('optgroup[label=Since] option')?.value;
   const asked = new URLSearchParams(location.search).get('base');
   if (asked) base.value = asked;
   if (base.selectedIndex < 0) base.value = '';
   // 커밋까지 끝난 뒤에 열었으면 마지막 커밋을 보여준다
-  if (!base.value && !(await get('/api/files', { base: '' })).length && base.options.length > 1) base.selectedIndex = 1;
+  if (!base.value && !(await get('/api/files', { base: '' })).length && last) base.value = last;
   await refresh();
 });
 (async function poll() {

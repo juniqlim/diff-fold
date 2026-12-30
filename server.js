@@ -14,7 +14,7 @@ const assets = {
 
 export function createApp(repo) {
   const routes = {
-    '/api/repo': () => ({ name: basename(repo.root), root: repo.root, commits: repo.commits() }),
+    '/api/repo': () => ({ name: basename(repo.root), root: repo.root, commits: repo.commits(), works: repo.works().map(({ id, at, summary: text }) => ({ id, at, title: text.split('\n')[0] })) }),
     '/api/files': (query) => repo.files(query.get('base') ?? '').sort((a, b) => supports(b.path) - supports(a.path)),
     '/api/summary': (query) => ({ text: summary(repo, query.get('base') ?? '') }),
     '/api/changes': (query) => compare(repo, query.get('base') ?? '', query.get('file')),

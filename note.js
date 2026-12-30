@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 에이전트가 바뀐 메서드마다 설명을 달 때 쓴다
 //   note.js list <repo> [base]           바뀐 메서드의 이름을 본다
-//   note.js save <repo> [base] < json    { summary: 작업 전체 설명, files: { 파일: { 이름: 설명 } } }. 이전 설명은 모두 지운다
+//   note.js save <repo> [base] < json    { summary: 작업 전체 설명, files: { 파일: { 이름: 설명 } } }. 같은 곳에서 시작한 작업이면 이전 설명을 바꾸고, 아니면 쌓는다
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compare, summary } from './compare.js';
@@ -33,12 +33,12 @@ async function save(repo, base) {
     throw new Error('Expected { summary: text, files: { file: { method: note } } }');
   }
   if (whole !== undefined && (typeof whole !== 'string' || !whole.trim())) throw new Error('Empty summary');
-  const notes = { from: repo.from(base), ...(whole && { summary: whole.trim() }), files: {} };
+  const notes = { summary: whole?.trim() ?? '', files: {} };
   for (const [path, texts] of Object.entries(files)) {
     const { items, after } = await compare(repo, base, path);
     notes.files[path] = stamp(texts, items, after);
   }
-  repo.saveNotes(notes); // 전부 맞을 때만 쓴다
+  repo.saveWork(base, notes); // 전부 맞을 때만 쓴다
 }
 
 try {

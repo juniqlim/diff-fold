@@ -11,6 +11,7 @@ npm start -- /path/to/repo
 안 바뀐 메서드와 테스트, 메서드 밖의 변경(선언, import)은 접혀 있다.
 에이전트가 설명을 달면 작업 전체 설명은 맨 위에 한 줄로 접혀 있고(누르면 펼쳐진다), 타입의 책임은 타입 이름 아래에, 메서드별 설명은 시그니처 아래에 보인다. 설명을 쓴 뒤 코드가 또 바뀌면 `Changed since this note`라고 나온다.
 비교 기준은 커밋 안 한 변경(`Uncommitted changes`) 또는 고른 커밋부터 지금까지(`Since` 아래의 커밋)다. 설명은 쓸 때와 같은 곳에서부터 비교할 때만 보인다.
+설명을 단 작업은 당시 코드와 함께 쌓여, 커밋이 쌓인 뒤에도 `Explained work`에서 골라 그대로 볼 수 있다.
 구조는 Rust만 지원하고, 다른 파일은 파일 전체의 변경으로 보여준다.
 
 ## 에이전트와 함께 쓰기
@@ -21,4 +22,4 @@ npm start -- /path/to/repo
 ln -s "$PWD/skills/diff-fold" ~/.claude/skills/diff-fold
 ```
 
-설명은 대상 저장소의 `.git/diff-fold.json`에 저장되어 변경이나 커밋에 섞이지 않는다.
+설명은 대상 저장소의 `.git/diff-fold.json`에, 당시 코드는 `refs/diff-fold/`에 저장된다. 변경이나 커밋에 섞이지 않고, 보통의 `git push`로는 올라가지 않는다.
