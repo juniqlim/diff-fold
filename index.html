@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width">
 <title>diff-lens</title>
 <style>
-  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 220px 270px 1fr; font: 13px/1.5 system-ui, sans-serif; color: #222; }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 230px 1fr; font: 13px/1.5 system-ui, sans-serif; color: #222; }
   header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 5px 12px; border-bottom: 1px solid #cfd8dc; }
   select { font: inherit; max-width: 480px; }
   #error { color: #b00020; }
@@ -14,15 +14,22 @@
   nav button:hover { background: #e8eef1; }
   nav button[aria-current=true] { background: #cfe0ee; }
   nav .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  nav .dir, nav .group { padding: 6px 10px 1px; color: #607d8b; overflow-wrap: anywhere; }
-  nav .group { font-weight: 600; color: #37474f; }
-  #outline button { padding-left: 20px; font-family: ui-monospace, monospace; font-size: 12px; }
-  nav .same, nav summary { color: #78909c; }
-  nav summary { padding: 2px 20px; cursor: pointer; font-size: 12px; }
-  nav > details > summary { padding: 6px 10px; }
-  .A, .added, .plus { color: #1b7f3b; } .D, .removed, .minus { color: #b3261e; } .M, .R, .changed { color: #9a6700; }
-  .removed .label { text-decoration: line-through; }
-  #title { position: sticky; top: 0; z-index: 1; padding: 6px 12px; background: #fff; border-bottom: 1px solid #cfd8dc; font: 600 13px ui-monospace, monospace; }
+  nav .dir { padding: 6px 10px 1px; color: #607d8b; overflow-wrap: anywhere; }
+  .A, .plus { color: #1b7f3b; } .D, .minus { color: #b3261e; } .M, .R { color: #9a6700; }
+  .group { padding: 12px 12px 3px; font-weight: 600; color: #37474f; }
+  .method { border-bottom: 1px solid #eceff1; }
+  .head { display: grid; grid-template-columns: 1fr 1fr; width: 100%; padding: 0; border: 0; background: #fff; color: inherit; font: 12px/1.6 ui-monospace, monospace; text-align: left; cursor: pointer; }
+  .head:hover { background: #f1f5f8; }
+  .open > .head { position: sticky; top: 0; background: #e8eef4; }
+  .side { display: flex; gap: 8px; padding: 4px 10px; min-width: 0; }
+  .side + .side { border-left: 1px solid #cfd8dc; }
+  .side .sign { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .side .count { white-space: nowrap; }
+  .caret { display: inline-block; width: 10px; margin-right: 2px; color: #78909c; }
+  .removed .sign { color: #b3261e; } .added .sign { color: #1b7f3b; } .same .sign { color: #78909c; }
+  .sign del { background: #ffd0cc; text-decoration: none; } .sign ins { background: #b9ecc6; text-decoration: none; }
+  .more { display: block; width: 100%; padding: 4px 12px; border: 0; background: #f7f9fa; color: #607d8b; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .more:hover { background: #e8eef1; }
   .empty { padding: 24px; color: #78909c; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.55 ui-monospace, monospace; }
   col.n { width: 44px; }
@@ -34,17 +41,17 @@
 </style>
 <header><strong id="repo"></strong><select id="base" aria-label="Compare from"></select><span id="error" role="alert"></span></header>
 <nav id="files" aria-label="Changed files"></nav>
-<nav id="outline" aria-label="Structure"></nav>
 <main id="code"></main>
 <script type="module">
-import { fold, outline, sideBySide } from './view.js';
+import { fold, outline, sideBySide, wordDiff } from './view.js';
 
 const $ = (selector) => document.querySelector(selector);
 const base = $('#base');
 let files = [];
 let file = null; // 고른 파일 경로
+let drawn = null; // 화면에 그려진 파일 경로
 let data = null;
-let picked = null; // 고른 메서드의 key
+const opened = new Set(); // 펼친 메서드와 묶음의 key
 let shown = { files: '', data: '' };
 let turn = 0; // 늦게 온 응답을 버리기 위한 번호
 
@@ -86,50 +93,7 @@ function setKeys(items) {
   }
 }
 
-function drawOutline() {
-  const button = (item) => {
-    const node = el('button', { className: item.status, title: `${item.kind} ${item.name ?? ''}`, onclick: () => pick(item.key) },
-      el('span', { className: 'label', textContent: item.name ?? (data.items.length === 1 ? 'Whole file' : 'Outside methods') }));
-    if (item.added) node.append(el('span', { className: 'plus', textContent: `+${item.added}` }));
-    if (item.removed) node.append(el('span', { className: 'minus', textContent: `−${item.removed}` }));
-    node.setAttribute('aria-current', item.key === picked);
-    return node;
-  };
-  const folded = (text, nodes, open) => el('details', { open }, el('summary', { textContent: text }), ...nodes);
-  const opened = new Set([...$('#outline').querySelectorAll('details[open]')].map((d) => d.dataset.id));
-  const section = (g) => {
-    const nodes = [];
-    const heading = g.group || (g.changed[0]?.name === null && data.items.length > 1 ? 'Other' : '');
-    if (heading) nodes.push(el('div', { className: 'group', textContent: heading }));
-    nodes.push(...g.changed.map(button));
-    if (g.same.length) {
-      const id = `same:${g.group}`;
-      const rest = folded(`${g.same.length} unchanged`, g.same.map(button), opened.has(id));
-      rest.dataset.id = id;
-      nodes.push(rest);
-    }
-    return nodes;
-  };
-  const groups = outline(data.items);
-  const main = groups.filter((g) => !g.test);
-  const tests = groups.filter((g) => g.test);
-  const nodes = main.flatMap(section);
-  if (tests.length) {
-    const count = tests.reduce((sum, g) => sum + g.changed.length, 0);
-    const inside = tests.some((g) => g.changed.some((i) => i.key === picked));
-    const rest = folded(`Tests · ${count} changed`, tests.flatMap(section), opened.has('tests') || inside);
-    rest.dataset.id = 'tests';
-    nodes.push(rest);
-  }
-  $('#outline').replaceChildren(...nodes);
-}
-
-function drawCode() {
-  const item = data?.items.find((i) => i.key === picked);
-  if (!item) {
-    const text = data?.binary ? 'Binary file' : files.length ? 'No text changes' : 'No changes';
-    return $('#code').replaceChildren(el('div', { className: 'empty', textContent: text }));
-  }
+function table(item) {
   const row = (pair) => {
     const side = (index, lines, mark) => {
       const kind = index === undefined ? 'none' : pair.changed ? mark : '';
@@ -147,16 +111,88 @@ function drawCode() {
     }
   }
   const cols = el('colgroup', {}, el('col', { className: 'n' }), el('col'), el('col', { className: 'n' }), el('col'));
-  $('#code').replaceChildren(
-    el('div', { id: 'title', textContent: [item.group, item.name ?? (data.items.length === 1 ? file : 'Outside methods')].filter(Boolean).join(' › ') }),
-    el('table', {}, cols, body));
+  return el('table', {}, cols, body);
 }
 
-function pick(key) {
-  picked = key;
-  drawOutline();
-  drawCode();
-  $('#code').scrollTop = 0;
+// 누르면 그 자리에서 펼쳐지는 줄. 다시 그려도 펼친 상태를 유지한다
+function foldable(key, box, button, content) {
+  let inside = null;
+  const draw = () => {
+    const open = opened.has(key);
+    box.classList.toggle('open', open);
+    button.setAttribute('aria-expanded', open);
+    button.querySelector('.caret').textContent = open ? '▾' : '▸';
+    if (open) box.append(inside ??= content());
+    else inside?.remove();
+  };
+  button.onclick = () => {
+    if (!opened.delete(key)) opened.add(key);
+    draw();
+    box.scrollIntoView({ block: 'nearest' });
+  };
+  box.append(button);
+  draw();
+  return box;
+}
+
+const caret = () => el('span', { className: 'caret' });
+
+function method(item) {
+  const whole = data.items.length === 1 && item.name === null;
+  const label = item.name === null ? (whole ? 'Whole file' : 'Outside methods') : null;
+  const parts = item.before !== null && item.after !== null ? wordDiff(item.before, item.after) : null;
+  const bold = (text) => { // 인자가 길어도 이름이 먼저 보이게 한다
+    const at = text.search(new RegExp(`\\b${item.name}\\b`));
+    return at < 0 ? [text] : [text.slice(0, at), el('b', { textContent: item.name }), text.slice(at + item.name.length)];
+  };
+  const sign = (text, words, tag) => {
+    const node = el('span', { className: 'sign' });
+    if (label) node.textContent = label;
+    else if (words) node.append(...bold(words[0]), el(tag, { textContent: words[1] }), words[2]);
+    else node.append(...bold(text ?? ''));
+    return node;
+  };
+  const count = el('span', { className: 'count' });
+  if (item.status === 'changed' && item.before !== item.after && !item.body) count.append('signature only ');
+  if (item.added) count.append(el('span', { className: 'plus', textContent: `+${item.added} ` }));
+  if (item.removed) count.append(el('span', { className: 'minus', textContent: `−${item.removed}` }));
+  const head = el('button', { className: 'head' },
+    el('span', { className: 'side' }, caret(), sign(item.before, parts?.[0], 'del')),
+    el('span', { className: 'side' }, sign(item.after, parts?.[1], 'ins'), count));
+  return foldable(item.key, el('div', { className: `method ${item.status}` }), head, () => table(item));
+}
+
+function more(key, text, content) {
+  const button = el('button', { className: 'more' }, caret(), text);
+  return foldable(key, el('div'), button, () => el('div', {}, ...content()));
+}
+
+function section(g) {
+  const nodes = [];
+  const heading = g.group || (g.changed[0]?.name === null && data.items.length > 1 ? 'Other' : '');
+  if (heading) nodes.push(el('div', { className: 'group', textContent: heading }));
+  nodes.push(...g.changed.map(method));
+  if (!g.changed.length) nodes.push(...g.same.map(method));
+  else if (g.same.length) nodes.push(more(`same:${g.group}`, `${g.same.length} unchanged`, () => g.same.map(method)));
+  return nodes;
+}
+
+function drawCode() {
+  if (!data.items.length) {
+    const text = data.binary ? 'Binary file' : files.length ? 'No text changes' : 'No changes';
+    return $('#code').replaceChildren(el('div', { className: 'empty', textContent: text }));
+  }
+  const groups = outline(data.items);
+  const main = groups.filter((g) => !g.test);
+  const tests = groups.filter((g) => g.test);
+  const still = main.filter((g) => !g.changed.length);
+  const sum = (list, kind) => list.reduce((n, g) => n + g[kind].length, 0);
+  const nodes = main.filter((g) => g.changed.length).flatMap(section);
+  if (tests.length) nodes.push(more('tests', `Tests · ${sum(tests, 'changed')} changed`, () => tests.flatMap(section)));
+  if (still.length) nodes.push(more('still', `Unchanged types · ${sum(still, 'same')} methods`, () => still.flatMap(section)));
+  const top = $('#code').scrollTop;
+  $('#code').replaceChildren(...nodes);
+  $('#code').scrollTop = top;
 }
 
 async function loadFile() {
@@ -166,19 +202,19 @@ async function loadFile() {
   const text = JSON.stringify([file, next]);
   if (text === shown.data) return;
   shown.data = text;
+  const isNew = drawn !== file;
+  drawn = file;
   data = next ?? { items: [] };
   setKeys(data.items);
-  if (!data.items.some((i) => i.key === picked)) {
-    const groups = outline(data.items);
-    picked = (groups.flatMap((g) => g.changed)[0] ?? data.items[0])?.key ?? null;
-  }
-  drawOutline();
+  // 나눌 메서드가 없는 파일은 접어 두면 볼 것이 없다
+  if (data.items.length === 1 && data.items[0].name === null && isNew) opened.add(data.items[0].key);
   drawCode();
 }
 
 async function openFile(path) {
+  if (path === file) return;
   file = path;
-  picked = null;
+  opened.clear();
   drawFiles();
   await guard(loadFile);
   $('#code').scrollTop = 0;
@@ -194,7 +230,7 @@ async function refresh() {
     files = next;
     if (!files.some((f) => f.path === file)) {
       file = files[0]?.path ?? null;
-      picked = null;
+      opened.clear();
     }
     drawFiles();
   }
@@ -224,7 +260,8 @@ async function loadCommits() {
 }
 
 base.onchange = () => {
-  file = picked = null;
+  file = drawn = null;
+  opened.clear();
   shown = { ...shown, files: '', data: '' };
   guard(refresh);
 };

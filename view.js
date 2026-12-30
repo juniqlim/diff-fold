@@ -42,6 +42,18 @@ export function fold(pairs, context) {
   return parts;
 }
 
+// 앞뒤로 같은 단어를 떼어 [같은 앞, 달라진 가운데, 같은 뒤]로 나눈다
+export function wordDiff(before, after) {
+  const words = [before, after].map((text) => text.match(/\w+|\s+|[^\w\s]/gu) ?? []);
+  const [a, b] = words;
+  const max = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < max && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < max - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  return words.map((w) => [w.slice(0, head), w.slice(head, w.length - tail), w.slice(w.length - tail)].map((part) => part.join('')));
+}
+
 const isTest = (group) => group.split('::').some((part) => /^tests?$/.test(part));
 
 export function outline(items) {

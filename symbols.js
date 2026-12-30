@@ -8,6 +8,8 @@ const rustKinds = {
   function_item: 'fn', function_signature_item: 'fn', struct_item: 'struct', enum_item: 'enum', union_item: 'union',
   const_item: 'const', static_item: 'static', type_item: 'type', macro_definition: 'macro',
 };
+// 여러 줄로 쓴 인자도 접힌 한 줄에서 비교할 수 있게 편다
+const oneLine = (text) => text.replace(/\s+/g, ' ').replace(/([([]) /g, '$1').replace(/,? ([)\]])/g, '$1').trim();
 const field = (node, name) => node.childForFieldName(name)?.text;
 
 function rust(root) {
@@ -27,7 +29,10 @@ function rust(root) {
       const at = (label) => [path, label].filter(Boolean).join('::');
       if (kind) {
         const own = ['struct', 'enum', 'union'].includes(kind); // 타입 정의는 그 타입의 메서드와 묶는다
-        list.push({ group: own ? at(name) : path, name, kind, start: first.startPosition.row, end: node.endPosition.row });
+        list.push({
+          group: own ? at(name) : path, name, kind, start: first.startPosition.row, end: node.endPosition.row,
+          signature: oneLine(body ? node.text.slice(0, body.startIndex - node.startIndex) : node.text), body: body?.text ?? '',
+        });
       } else if (node.type === 'mod_item' && body) walk(body, at(name));
       else if (node.type === 'trait_item') walk(body, at(name));
       else if (node.type === 'impl_item' && body) {

@@ -45,3 +45,14 @@ test('파일이 새로 생기거나 지워져도 된다', () => {
   assert.deepEqual(brief(changes(none, file)), [['', 'a', 'added', 1, 0]]);
   assert.deepEqual(brief(changes(file, none)), [['', 'a', 'removed', 0, 1]]);
 });
+
+test('시그니처와 본문 중 무엇이 바뀌었는지 구분한다', () => {
+  const side = (signature, body) => ({ lines: [signature + body], symbols: [{ ...sym('', 'a', 0, 0), signature, body }] });
+  const one = (before, after) => {
+    const [{ before: b, after: a, body }] = changes(before, after);
+    return [b, a, body];
+  };
+  assert.deepEqual(one(side('fn a()', '{1}'), side('fn a(x)', '{1}')), ['fn a()', 'fn a(x)', false]);
+  assert.deepEqual(one(side('fn a()', '{1}'), side('fn a()', '{2}')), ['fn a()', 'fn a()', true]);
+  assert.deepEqual(one({ lines: [], symbols: [] }, side('fn a()', '{2}')), [null, 'fn a()', true]);
+});

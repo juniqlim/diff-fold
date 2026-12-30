@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, outline, sideBySide } from '../view.js';
+import { fold, outline, sideBySide, wordDiff } from '../view.js';
 
 const item = (group, name, status) => ({ group, name, status });
 
@@ -36,4 +36,10 @@ test('묶음별로 바뀐 것과 안 바뀐 것을 나누고 테스트는 뒤로
     ['Etc', false, [], ['z']],
     ['tests', true, ['t1'], []],
   ]);
+});
+
+test('시그니처에서 달라진 단어만 짚는다', () => {
+  assert.deepEqual(wordDiff('fn a(d: &D, h: f32)', 'fn a(d: &D, header: &Header)'), [['fn a(d: &D, ', 'h: f32', ')'], ['fn a(d: &D, ', 'header: &Header', ')']]);
+  assert.deepEqual(wordDiff('fn a()', 'fn a(x)'), [['fn a(', '', ')'], ['fn a(', 'x', ')']]);
+  assert.deepEqual(wordDiff('fn a()', 'fn a()'), [['fn a()', '', ''], ['fn a()', '', '']]);
 });

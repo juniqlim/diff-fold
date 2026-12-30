@@ -73,7 +73,8 @@ function split({ lines, symbols }) {
 export function changes(before, after) {
   const old = split(before);
   const now = split(after);
-  const compare = (symbol, oldRows, newRows, status) => {
+  const compare = (was, now, oldRows, newRows) => {
+    const symbol = now ?? was;
     const rows = lineDiff(oldRows.map((i) => before.lines[i]), newRows.map((i) => after.lines[i]))
       .map(({ type, old: o, new: n }) => ({
         type,
@@ -82,18 +83,23 @@ export function changes(before, after) {
       }));
     const added = rows.filter((r) => r.type === 'add').length;
     const removed = rows.filter((r) => r.type === 'del').length;
-    return { group: symbol.group, name: symbol.name, kind: symbol.kind, status: status ?? (added || removed ? 'changed' : 'same'), added, removed, rows };
+    const status = !was ? 'added' : !now ? 'removed' : added || removed ? 'changed' : 'same';
+    return {
+      group: symbol.group, name: symbol.name, kind: symbol.kind, status, added, removed, rows,
+      before: was?.signature ?? null, after: now?.signature ?? null, body: was?.body !== now?.body,
+    };
   };
 
   const list = [];
   for (const [key, { symbol, rows }] of now.parts) {
     const was = old.parts.get(key);
-    list.push(compare(symbol, was?.rows ?? [], rows, was ? undefined : 'added'));
+    list.push(compare(was?.symbol, symbol, was?.rows ?? [], rows));
   }
   for (const [key, { symbol, rows }] of old.parts) {
-    if (!now.parts.has(key)) list.push(compare(symbol, rows, [], 'removed'));
+    if (!now.parts.has(key)) list.push(compare(symbol, null, rows, []));
   }
-  const rest = compare({ group: '', name: null, kind: 'other' }, old.rest, now.rest);
+  const other = { group: '', name: null, kind: 'other' };
+  const rest = compare(other, other, old.rest, now.rest);
   if (rest.status !== 'same') list.push(rest);
   return list;
 }

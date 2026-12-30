@@ -56,3 +56,24 @@ test('Rust 코드에서 묶음과 이름, 줄 범위를 뽑는다', async () => 
 test('지원하지 않는 파일은 구조가 없다', async () => {
   assert.deepEqual(await symbolsOf('a.txt', 'hello'), []);
 });
+
+test('접어도 보이도록 시그니처를 한 줄로 뽑고 본문과 나눈다', async () => {
+  const list = await symbolsOf('a.rs', `/// 문서
+#[inline]
+pub fn refit(
+    tabs: &mut Tabs,
+    height: f32,
+) -> u16 {
+    1
+}
+pub struct Tab { id: u32 }
+const MAX: u32 = 3;
+trait T { fn draw(&self); }
+`);
+  assert.deepEqual(list.map((s) => [s.signature, s.body]), [
+    ['pub fn refit(tabs: &mut Tabs, height: f32) -> u16', '{\n    1\n}'],
+    ['pub struct Tab', '{ id: u32 }'],
+    ['const MAX: u32 = 3;', ''],
+    ['fn draw(&self);', ''],
+  ]);
+});
