@@ -2,6 +2,9 @@
 // 에이전트가 바뀐 메서드마다 설명을 달 때 쓴다
 //   note.js list <repo> [base]           바뀐 메서드의 이름을 본다. base가 commit:<id>면 그 커밋만 본다
 //   note.js save <repo> [base] < json    { summary: 작업 전체 설명, files: { 파일: { 이름: 설명 } } }. 같은 곳에서 시작한 작업이면 이전 설명을 바꾸고, 아니면 쌓는다
+//   note.js works <repo>                 설명을 단 작업의 id를 본다
+//   note.js share <repo> <id>|all        이미 푸시한 작업의 설명을 origin에 올린다. id가 없으면 가장 최근 작업이다
+//   note.js fetch <repo>                 origin에 올라온 설명을 받는다
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compare, summary } from './compare.js';
@@ -41,10 +44,24 @@ async function save(repo, base) {
   repo.saveWork(base, notes); // 전부 맞을 때만 쓴다
 }
 
+function works(repo) {
+  for (const { id, summary: text } of repo.works()) console.log(`${id}\t${text.split('\n')[0]}`);
+}
+
+function share(repo, id) {
+  const ids = repo.share(id === 'all' ? null : [id || repo.ownWorks()[0]?.id]);
+  console.log(`Shared ${ids.length}`);
+}
+
+function fetch(repo) {
+  repo.fetch();
+  works(repo);
+}
+
 try {
   const [command, dir, base = ''] = process.argv.slice(2);
-  const run = { list, save }[command];
-  if (!run || !dir) throw new Error('Usage: note.js list|save <repo> [base]');
+  const run = { list, save, works, share, fetch }[command];
+  if (!run || !dir) throw new Error('Usage: note.js list|save|works|share|fetch <repo> [base or id]');
   await run(openRepo(resolve(dir)), base);
 } catch (e) {
   console.error(e.message);

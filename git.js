@@ -21,7 +21,7 @@ function readShared(id, text) {
 }
 
 export function openRepo(dir) {
-  const run = (cwd, args, env = process.env) => execFileSync('git', ['-C', cwd, ...args], { env, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = (cwd, args, { env = process.env, input = '' } = {}) => execFileSync('git', ['-C', cwd, ...args], { env, input, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
   const root = run(dir, ['rev-parse', '--show-toplevel']).replace(/\n$/, '');
   const git = (...args) => run(root, args);
   const attempt = (...args) => {
@@ -130,8 +130,8 @@ export function openRepo(dir) {
       const using = resolve(root, git('rev-parse', '--git-path', 'index').replace(/\n$/, ''));
       if (existsSync(using)) copyFileSync(using, index);
       const env = { ...process.env, GIT_INDEX_FILE: index };
-      run(root, ['add', '-A'], env);
-      return run(root, ['write-tree'], env).trim();
+      run(root, ['add', '-A'], { env });
+      return run(root, ['write-tree'], { env }).trim();
     } finally {
       rmSync(dir, { recursive: true });
     }
@@ -154,10 +154,51 @@ export function openRepo(dir) {
     renameSync(`${worksFile}.tmp`, worksFile);
   }
 
+  // 작업이 담긴 커밋. 설명을 단 파일이 당시와 모두 같아진 첫 커밋이다
+  function committed(work) {
+    if (work.to) return work.to;
+    const base = `work:${work.id}`;
+    const noted = Object.keys(work.files);
+    const paths = noted.length ? noted : files(base).map((f) => f.path);
+    const at = (id) => git('ls-tree', '-r', '-z', '--full-tree', id, '--', ...paths);
+    const wanted = at(tree(base, 'after'));
+    const range = commit(work.from) ? `${work.from}..HEAD` : 'HEAD';
+    const found = (commit('HEAD') ? git('rev-list', '--reverse', range) : '').split('\n').filter(Boolean).find((id) => at(id) === wanted);
+    if (!found) throw new Error(`Commit this work first, or save its notes again: ${work.summary.split('\n')[0]}`);
+    return found;
+  }
+
+  // 코드는 올리지 않고, 이미 원격에 있는 커밋의 번호와 설명만 올린다
+  function share(ids) {
+    const list = ownWorks();
+    const chosen = ids ? ids.map((id) => list.find((w) => w.id === id)) : list;
+    if (!chosen.length || chosen.includes(undefined)) throw new Error('No such work');
+    const notes = chosen.map((work) => {
+      const { id, at, summary, from: start, files: texts } = work;
+      const end = committed(work);
+      if (!git('for-each-ref', '--contains', end, '--format=%(refname)', 'refs/remotes/origin').trim()) {
+        throw new Error(`Push ${end.slice(0, 7)} first: ${summary.split('\n')[0]}`);
+      }
+      const text = JSON.stringify({ at, summary, from: start, to: end, files: texts });
+      return { id, ref: `refs/diff-fold/${id}/note`, hash: run(root, ['hash-object', '-w', '--stdin'], { input: text }).trim() };
+    });
+    git('push', 'origin', ...notes.map(({ ref, hash }) => `+${hash}:${ref}`));
+    for (const { ref, hash } of notes) git('update-ref', ref, hash);
+    return notes.map(({ id }) => id);
+  }
+
+  function fetch() {
+    git('fetch', 'origin');
+    git('fetch', 'origin', '+refs/diff-fold/*/note:refs/diff-fold/*/note');
+  }
+
   return {
     root,
     works,
+    ownWorks,
     saveWork,
+    share,
+    fetch,
     // 이 비교에 맞는 설명. 더 앞에서부터 보면 다른 작업이 섞이므로 시작이 같을 때만 맞다
     workFor(base) {
       const id = workId(base);

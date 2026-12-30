@@ -31,6 +31,46 @@ async function setup(t) {
   return { top, remote, mine, other, git };
 }
 
+test('푸시한 작업의 설명을 올리면 다른 곳에서 받아 본다', async (t) => {
+  const { top, remote, mine, other, git } = await setup(t);
+  git('commit', '-qam', 'second');
+  git('push', '-q');
+  await writeFile(join(mine, 'a.rs'), 'fn a() { 2 }\n');
+  git('commit', '-qam', 'third');
+  git('push', '-q');
+  const shared = note('', 'share', mine);
+  assert.equal(shared.status, 0, shared.stderr);
+
+  const all = gitIn(remote)('cat-file', '--batch-all-objects', '--batch');
+  assert.doesNotMatch(all, /PRIVATE|private\.txt/, '커밋하지 않은 파일은 올라가지 않는다');
+  assert.ok(!all.includes(mine), '내 컴퓨터의 경로는 올라가지 않는다');
+
+  gitIn(top)('clone', '-q', remote, other);
+  assert.deepEqual(openRepo(other).works(), []);
+  const fetched = note('', 'fetch', other);
+  assert.equal(fetched.status, 0, fetched.stderr);
+  const repo = openRepo(other);
+  const [work] = repo.works();
+  assert.equal(work.summary, '고침');
+  const base = `work:${work.id}`;
+  assert.deepEqual(repo.files(base), [{ path: 'a.rs', status: 'M' }]);
+  const { items, after } = await compare(repo, base, 'a.rs');
+  assert.deepEqual(after, ['fn a() { 1 }'], '그 작업이 커밋된 때의 코드다');
+  assert.deepEqual(items[0].note, { text: '1을 돌려준다', stale: false });
+
+  note('', 'fetch', mine);
+  assert.equal(openRepo(mine).works().length, 1, '내 것을 받아도 두 번 나오지 않는다');
+});
+
+test('커밋하거나 푸시하지 않은 작업은 올리지 않는다', async (t) => {
+  const { remote, mine, git } = await setup(t);
+  const refs = () => gitIn(remote)('for-each-ref', '--format=%(refname)').trim();
+  assert.match(note('', 'share', mine).stderr, /[Cc]ommit/);
+  git('commit', '-qam', 'second');
+  assert.match(note('', 'share', mine).stderr, /[Pp]ush/);
+  assert.equal(refs(), 'refs/heads/main');
+});
+
 test('받은 설명은 커밋에서 코드를 찾아 보여준다', async (t) => {
   const { mine, git } = await setup(t);
   git('commit', '-qam', 'second');
