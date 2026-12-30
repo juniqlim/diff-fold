@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { symbolsOf } from '../symbols.js';
+
+const brief = async (code) => (await symbolsOf('a.kt', code)).map((s) => [s.group, s.name, s.kind, s.start + 1, s.end + 1]);
+
+test('Kotlin의 타입과 함수, 상수를 뽑는다', async () => {
+  const code = `package a
+
+/** 문서 */
+@Ann
+data class A(val x: Int) : B() {
+    val y = 1
+    // 설명
+    override fun go(a: Int): Int {
+        return 1
+    }
+    fun one() = 2
+    constructor(q: String) : this(1) { }
+    companion object {
+        fun of() = 1
+    }
+}
+interface I {
+    fun w()
+}
+enum class E {
+    ONE, TWO;
+    fun q() {}
+}
+object O {
+    fun m() {}
+}
+class Empty(val a: Int)
+fun String.ext(): Int { return 1 }
+const val MAX = 3
+typealias T = Int
+`;
+  assert.deepEqual(await brief(code), [
+    ['A', 'A', 'class', 3, 16], ['A', 'go', 'fn', 7, 10], ['A', 'one', 'fn', 11, 11], ['A', 'constructor', 'fn', 12, 12],
+    ['A::Companion', 'Companion', 'class', 13, 15], ['A::Companion', 'of', 'fn', 14, 14],
+    ['I', 'I', 'interface', 17, 19], ['I', 'w', 'fn', 18, 18], ['E', 'E', 'enum', 20, 23], ['E', 'q', 'fn', 22, 22],
+    ['O', 'O', 'class', 24, 26], ['O', 'm', 'fn', 25, 25], ['Empty', 'Empty', 'class', 27, 27],
+    ['', 'ext', 'fn', 28, 28], ['', 'MAX', 'const', 29, 29], ['', 'T', 'type', 30, 30],
+  ]);
+  const signatures = (await symbolsOf('a.kt', code)).map((s) => s.signature);
+  assert.deepEqual([signatures[0], signatures[1], signatures[2]], ['@Ann data class A(val x: Int) : B()', 'override fun go(a: Int): Int', 'fun one()']);
+});
+
+test('파일 끝에 줄바꿈이 없어도 읽고, 테스트를 묶는다', async () => {
+  assert.deepEqual(await brief('internal class ATest {\n    @Test\n    fun `더하기 한다`() {\n        check { A("가") }.ok()\n    }\n}'),
+    [['tests::ATest', 'ATest', 'class', 1, 6], ['tests::ATest', '더하기 한다', 'fn', 2, 5]]);
+});

@@ -1,4 +1,4 @@
-import { java } from './classes.js';
+import { java, kotlin } from './classes.js';
 import { javascript } from './javascript.js';
 import { python } from './python.js';
 import { Language, Parser } from 'web-tree-sitter';
@@ -50,7 +50,10 @@ function rust(root) {
 
 const js = { wasm: 'tree-sitter-javascript/tree-sitter-javascript.wasm', extract: javascript };
 const python3 = { wasm: 'tree-sitter-python/tree-sitter-python.wasm', extract: python };
+const kotlins = { wasm: '@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm', extract: kotlin };
 const languages = {
+  '.kt': kotlins,
+  '.kts': kotlins,
   '.py': python3,
   '.pyi': python3,
   '.java': { wasm: 'tree-sitter-java/tree-sitter-java.wasm', extract: java },
@@ -79,7 +82,7 @@ export const supports = (file) => Object.hasOwn(languages, extname(file));
 export async function symbolsOf(file, text) {
   const ext = extname(file);
   if (!supports(file)) return [];
-  const tree = (await parserFor(ext)).parse(text);
+  const tree = (await parserFor(ext)).parse(text.endsWith('\n') ? text : `${text}\n`); // 코틀린 파서는 끝에 줄바꿈이 없으면 틀린다
   try {
     return languages[ext].extract(tree.rootNode).map((s) => ({ ...s, signature: oneLine(s.signature) }));
   } finally {

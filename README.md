@@ -16,7 +16,7 @@ npm start -- /path/to/repo
 에이전트가 설명을 달면 작업 전체 설명은 맨 위에 한 줄로 접혀 있고(누르면 펼쳐진다), 타입의 책임은 타입 이름 아래에, 메서드별 설명은 시그니처 아래에 보인다. 설명을 쓴 뒤 코드가 또 바뀌면 `Changed since this note`라고 나온다.
 비교 기준은 커밋 안 한 변경(`Uncommitted changes`) 또는 고른 커밋부터 지금까지(`Since` 아래의 커밋)다. 설명은 쓸 때와 같은 곳에서부터 비교할 때만 보인다.
 설명을 단 작업은 당시 코드와 함께 쌓여, 커밋이 쌓인 뒤에도 `Explained work`에서 골라 그대로 볼 수 있다.
-구조는 Rust, JavaScript, TypeScript, Java, Python을 지원하고, 다른 파일은 파일 전체의 변경으로 보여준다.
+구조는 Rust, JavaScript, TypeScript, Java, Kotlin, Python을 지원하고, 다른 파일은 파일 전체의 변경으로 보여준다.
 
 ## 에이전트와 함께 쓰기
 

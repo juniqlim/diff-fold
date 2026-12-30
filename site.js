@@ -17,7 +17,7 @@ const modules = {
 };
 const imports = {};
 for (const [name, path] of Object.entries(modules)) {
-  const file = path.split('/')[1];
+  const file = path.split('/').at(-1);
   cpSync(here(`node_modules/${path}`), join(code, file));
   imports[name] = `./${version}/${file}`;
 }
