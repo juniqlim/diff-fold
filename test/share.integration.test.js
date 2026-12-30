@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compare } from '../compare.js';
+import { openRepo } from '../git.js';
+
+const script = fileURLToPath(new URL('../note.js', import.meta.url));
+const note = (input, ...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', input });
+const gitIn = (dir) => (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+async function setup(t) {
+  const top = await mkdtemp(join(tmpdir(), 'diff-fold-'));
+  t.after(() => rm(top, { recursive: true }));
+  const [remote, mine, other] = ['remote.git', 'mine', 'other'].map((n) => join(top, n));
+  gitIn(top)('init', '-q', '--bare', '-b', 'main', remote);
+  gitIn(top)('init', '-q', '-b', 'main', mine);
+  const git = gitIn(mine);
+  git('remote', 'add', 'origin', remote);
+  await writeFile(join(mine, 'a.rs'), 'fn a() {}\n');
+  git('add', '.');
+  git('commit', '-qm', 'first');
+  git('push', '-q', '-u', 'origin', 'main');
+  await writeFile(join(mine, 'a.rs'), 'fn a() { 1 }\n');
+  await writeFile(join(mine, 'private.txt'), 'PRIVATE');
+  const saved = note('{"summary":"고침","files":{"a.rs":{"a":"1을 돌려준다"}}}', 'save', mine);
+  assert.equal(saved.status, 0, saved.stderr);
+  return { top, remote, mine, other, git };
+}
+
+test('받은 설명은 커밋에서 코드를 찾아 보여준다', async (t) => {
+  const { mine, git } = await setup(t);
+  git('commit', '-qam', 'second');
+  const [to, from] = git('log', '--format=%H').trim().split('\n');
+  const file = join(mine, 'shared.json');
+  await writeFile(file, JSON.stringify({ at: '2020-01-01T00:00:00Z', summary: '받은 것', from, to, files: { 'a.rs': { a: { text: '설명', mark: '' } } } }));
+  git('update-ref', 'refs/diff-fold/abc123/note', git('hash-object', '-w', file).trim());
+  const repo = openRepo(mine);
+  assert.deepEqual(repo.works().map((w) => w.summary), ['고침', '받은 것']);
+  assert.deepEqual(repo.files('work:abc123'), [{ path: 'a.rs', status: 'M' }]);
+  const { items, after } = await compare(repo, 'work:abc123', 'a.rs');
+  assert.deepEqual(after, ['fn a() { 1 }']);
+  assert.equal(items[0].note.text, '설명');
+});
+
+test('받은 설명의 모양이 틀리면 건너뛴다', async (t) => {
+  const { mine, git } = await setup(t);
+  const bad = join(mine, 'bad.json');
+  for (const [i, text] of ['nope', 'null', '{"summary":3,"files":{},"from":"a","to":"b"}', '{"summary":"x","files":{"a.rs":null},"from":"--x","to":"HEAD"}'].entries()) {
+    await writeFile(bad, text);
+    git('update-ref', `refs/diff-fold/bad${i}/note`, git('hash-object', '-w', bad).trim());
+  }
+  assert.equal(openRepo(mine).works().length, 1);
+});

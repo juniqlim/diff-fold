@@ -4,6 +4,22 @@ import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlin
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// 원격에서 받은 설명은 믿을 수 없으니 모양을 확인하고, 틀리면 null이다
+function readShared(id, text) {
+  try {
+    const { at, summary, from, to, files } = JSON.parse(text);
+    const sha = /^[0-9a-f]{40,64}$/;
+    const notes = isObject(files) && Object.values(files).every((f) => isObject(f)
+      && Object.values(f).every((n) => isObject(n) && typeof n.text === 'string' && typeof n.mark === 'string'));
+    return notes && typeof summary === 'string' && sha.test(from) && sha.test(to) && !Number.isNaN(Date.parse(at))
+      ? { id, at, summary, from, to, files } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function openRepo(dir) {
   const run = (cwd, args, env = process.env) => execFileSync('git', ['-C', cwd, ...args], { env, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
   const root = run(dir, ['rev-parse', '--show-toplevel']).replace(/\n$/, '');
@@ -43,8 +59,13 @@ export function openRepo(dir) {
   }
 
   function tree(base, side) {
-    const id = attempt('rev-parse', '--verify', '--quiet', `refs/diff-fold/${workId(base)}/${side}`);
-    if (!id) throw new Error(`Unknown work: ${base}`);
+    const kept = attempt('rev-parse', '--verify', '--quiet', `refs/diff-fold/${workId(base)}/${side}`);
+    if (kept) return kept;
+    // 받은 설명에는 코드가 없으니 커밋에서 찾는다
+    const work = shared().find((w) => w.id === workId(base));
+    if (!work) throw new Error(`Unknown work: ${base}`);
+    const id = attempt('rev-parse', '--verify', '--quiet', `${side === 'before' ? work.from : work.to}^{tree}`);
+    if (!id) throw new Error('The commits of this work are not here. Run git fetch');
     return id;
   }
 
@@ -75,10 +96,26 @@ export function openRepo(dir) {
   // 설명은 .git 안에 두어 변경이나 커밋에 섞이지 않게 하고, 워크트리를 지워도 남게 함께 쓰는 곳에 둔다
   const worksFile = join(resolve(root, git('rev-parse', '--git-common-dir').replace(/\n$/, '')), 'diff-fold.json');
 
+  const read = new Map(); // 받은 설명의 내용. 해시가 같으면 다시 읽지 않는다
+  function shared() {
+    return git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/diff-fold/*/note').split('\n').filter(Boolean).map((line) => {
+      const [ref, hash] = line.split(' ');
+      const id = /^refs\/diff-fold\/([0-9a-f]+)\/note$/.exec(ref)?.[1];
+      if (id && !read.has(hash)) read.set(hash, readShared(id, attempt('cat-file', 'blob', hash)));
+      return id ? read.get(hash) : null;
+    }).filter(Boolean);
+  }
+
   // 설명을 단 작업들. 최근 것이 먼저다
   function works() {
+    const own = ownWorks();
+    const ids = new Set(own.map((w) => w.id));
+    return [...own, ...shared().filter((w) => !ids.has(w.id))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  }
+
+  function ownWorks() {
     try {
-      return JSON.parse(readFileSync(worksFile, 'utf8')).works.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+      return JSON.parse(readFileSync(worksFile, 'utf8')).works;
     } catch (e) {
       if (e.code === 'ENOENT') return [];
       throw e;
@@ -105,7 +142,7 @@ export function openRepo(dir) {
     if (workId(base)) throw new Error('Cannot change a saved work');
     const start = from(base);
     const end = to(base);
-    const list = works();
+    const list = ownWorks();
     const old = list.find((w) => w.from === start && w.root === root);
     const id = old?.id ?? randomBytes(6).toString('hex');
     // ref로 붙들어 두어야 리베이스나 git gc 뒤에도 당시 코드가 남는다
@@ -126,7 +163,7 @@ export function openRepo(dir) {
       const id = workId(base);
       if (id) return works().find((w) => w.id === id);
       const start = from(base);
-      return works().find((w) => w.from === start && w.root === root);
+      return works().find((w) => w.from === start && (w.root ?? root) === root);
     },
     files,
     commits: () => (commit('HEAD') ? git('log', '-50', '--format=%h%x09%s') : '').split('\n').filter(Boolean).map((line) => {
