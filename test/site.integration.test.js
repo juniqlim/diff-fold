@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 test('웹에 올릴 폴더에 필요한 파일이 빠짐없이 있다', async (t) => {
   const out = await mkdtemp(join(tmpdir(), 'diff-fold-site-'));
-  t.after(() => rm(out, { recursive: true }));
+  t.after(() => rm(out, { recursive: true, maxRetries: 5 }));
   execFileSync(process.execPath, [fileURLToPath(new URL('../site.js', import.meta.url)), out, 'v1']);
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   const map = JSON.parse(/<script type="importmap">(.*?)<\/script>/s.exec(html)[1]).imports;

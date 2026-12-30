@@ -14,7 +14,7 @@ const gitIn = (dir) => (...args) => execFileSync('git', ['-C', dir, '-c', 'user.
 
 async function setup(t) {
   const top = await mkdtemp(join(tmpdir(), 'diff-fold-'));
-  t.after(() => rm(top, { recursive: true }));
+  t.after(() => rm(top, { recursive: true, maxRetries: 5 }));
   const [remote, mine, other] = ['remote.git', 'mine', 'other'].map((n) => join(top, n));
   gitIn(top)('init', '-q', '--bare', '-b', 'main', remote);
   gitIn(top)('init', '-q', '-b', 'main', mine);

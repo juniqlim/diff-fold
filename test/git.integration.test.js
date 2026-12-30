@@ -9,7 +9,7 @@ import { createApp } from '../server.js';
 
 async function repo(t) {
   const dir = await mkdtemp(join(tmpdir(), 'diff-fold-'));
-  t.after(() => rm(dir, { recursive: true }));
+  t.after(() => rm(dir, { recursive: true, maxRetries: 5 }));
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
   const write = (name, text) => writeFile(join(dir, name), text);
   git('init', '-q');
@@ -58,7 +58,7 @@ test('고른 커밋부터 지금까지를 본다', async (t) => {
 
 test('커밋이 없는 저장소도 연다', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'diff-fold-'));
-  t.after(() => rm(dir, { recursive: true }));
+  t.after(() => rm(dir, { recursive: true, maxRetries: 5 }));
   execFileSync('git', ['-C', dir, 'init', '-q']);
   await writeFile(join(dir, 'a.rs'), 'fn a() {}\n');
   const r = openRepo(dir);

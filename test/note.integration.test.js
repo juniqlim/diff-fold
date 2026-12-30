@@ -14,7 +14,7 @@ const note = (input, ...args) => spawnSync(process.execPath, [script('note.js'),
 
 async function repo(t) {
   const dir = await mkdtemp(join(tmpdir(), 'diff-fold-'));
-  t.after(() => rm(dir, { recursive: true }));
+  t.after(() => rm(dir, { recursive: true, maxRetries: 5 }));
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
   git('init', '-q');
   await writeFile(join(dir, 'a.rs'), 'fn a() {}\nfn b() {}\n');
@@ -127,7 +127,7 @@ test('워크트리에서 한 작업은 워크트리를 지워도 남고, 다른 
   note('{"summary":"원래 폴더"}', 'save', dir);
   const tree = `${dir}-tree`;
   git('worktree', 'add', '-q', '--detach', tree);
-  t.after(() => rm(tree, { recursive: true, force: true }));
+  t.after(() => rm(tree, { recursive: true, maxRetries: 5, force: true }));
   await writeFile(join(tree, 'a.rs'), 'fn a() { 9 }\nfn b() {}\n');
   assert.equal(note('{"summary":"워크트리"}', 'save', tree).status, 0);
   git('worktree', 'remove', '--force', tree);
