@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>diff-lens</title>
+<style>
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 220px 270px 1fr; font: 13px/1.5 system-ui, sans-serif; color: #222; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 5px 12px; border-bottom: 1px solid #cfd8dc; }
+  select { font: inherit; max-width: 480px; }
+  #error { color: #b00020; }
+  nav { overflow: auto; padding: 6px 0; border-right: 1px solid #cfd8dc; background: #f7f9fa; }
+  #code { overflow: auto; }
+  nav button { display: flex; gap: 6px; width: 100%; padding: 2px 10px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  nav button:hover { background: #e8eef1; }
+  nav button[aria-current=true] { background: #cfe0ee; }
+  nav .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  nav .dir, nav .group { padding: 6px 10px 1px; color: #607d8b; overflow-wrap: anywhere; }
+  nav .group { font-weight: 600; color: #37474f; }
+  #outline button { padding-left: 20px; font-family: ui-monospace, monospace; font-size: 12px; }
+  nav .same, nav summary { color: #78909c; }
+  nav summary { padding: 2px 20px; cursor: pointer; font-size: 12px; }
+  nav > details > summary { padding: 6px 10px; }
+  .A, .added, .plus { color: #1b7f3b; } .D, .removed, .minus { color: #b3261e; } .M, .R, .changed { color: #9a6700; }
+  .removed .label { text-decoration: line-through; }
+  #title { position: sticky; top: 0; z-index: 1; padding: 6px 12px; background: #fff; border-bottom: 1px solid #cfd8dc; font: 600 13px ui-monospace, monospace; }
+  .empty { padding: 24px; color: #78909c; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.55 ui-monospace, monospace; }
+  col.n { width: 44px; }
+  td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+  td.n { color: #90a4ae; text-align: right; user-select: none; }
+  td.del { background: #fdeceb; } td.add { background: #e6f6ea; } td.none { background: #f4f6f7; }
+  td:nth-child(3) { border-left: 1px solid #cfd8dc; }
+  tr.fold td { background: #eef3f7; color: #546e7a; text-align: center; cursor: pointer; }
+</style>
+<header><strong id="repo"></strong><select id="base" aria-label="Compare from"></select><span id="error" role="alert"></span></header>
+<nav id="files" aria-label="Changed files"></nav>
+<nav id="outline" aria-label="Structure"></nav>
+<main id="code"></main>
+<script type="module">
+import { fold, outline, sideBySide } from './view.js';
+
+const $ = (selector) => document.querySelector(selector);
+const base = $('#base');
+let files = [];
+let file = null; // 고른 파일 경로
+let data = null;
+let picked = null; // 고른 메서드의 key
+let shown = { files: '', data: '' };
+let turn = 0; // 늦게 온 응답을 버리기 위한 번호
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+async function get(path, query = {}) {
+  const res = await fetch(`${path}?${new URLSearchParams(query)}`);
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  return body;
+}
+
+function drawFiles() {
+  const nodes = [];
+  let dir = '';
+  for (const f of files) {
+    const cut = f.path.lastIndexOf('/') + 1;
+    if (f.path.slice(0, cut) !== dir) {
+      dir = f.path.slice(0, cut);
+      nodes.push(el('div', { className: 'dir', textContent: dir || './' }));
+    }
+    const button = el('button', { title: f.old ? `${f.old} → ${f.path}` : f.path, onclick: () => openFile(f.path) },
+      el('span', { className: f.status, textContent: f.status }), el('span', { className: 'label', textContent: f.path.slice(cut) }));
+    button.setAttribute('aria-current', f.path === file);
+    nodes.push(button);
+  }
+  $('#files').replaceChildren(...nodes);
+}
+
+function setKeys(items) {
+  const seen = new Map();
+  for (const item of items) {
+    const name = JSON.stringify([item.group, item.name, item.kind]);
+    seen.set(name, (seen.get(name) ?? 0) + 1);
+    item.key = `${name}#${seen.get(name)}`;
+  }
+}
+
+function drawOutline() {
+  const button = (item) => {
+    const node = el('button', { className: item.status, title: `${item.kind} ${item.name ?? ''}`, onclick: () => pick(item.key) },
+      el('span', { className: 'label', textContent: item.name ?? (data.items.length === 1 ? 'Whole file' : 'Outside methods') }));
+    if (item.added) node.append(el('span', { className: 'plus', textContent: `+${item.added}` }));
+    if (item.removed) node.append(el('span', { className: 'minus', textContent: `−${item.removed}` }));
+    node.setAttribute('aria-current', item.key === picked);
+    return node;
+  };
+  const folded = (text, nodes, open) => el('details', { open }, el('summary', { textContent: text }), ...nodes);
+  const opened = new Set([...$('#outline').querySelectorAll('details[open]')].map((d) => d.dataset.id));
+  const section = (g) => {
+    const nodes = [];
+    const heading = g.group || (g.changed[0]?.name === null && data.items.length > 1 ? 'Other' : '');
+    if (heading) nodes.push(el('div', { className: 'group', textContent: heading }));
+    nodes.push(...g.changed.map(button));
+    if (g.same.length) {
+      const id = `same:${g.group}`;
+      const rest = folded(`${g.same.length} unchanged`, g.same.map(button), opened.has(id));
+      rest.dataset.id = id;
+      nodes.push(rest);
+    }
+    return nodes;
+  };
+  const groups = outline(data.items);
+  const main = groups.filter((g) => !g.test);
+  const tests = groups.filter((g) => g.test);
+  const nodes = main.flatMap(section);
+  if (tests.length) {
+    const count = tests.reduce((sum, g) => sum + g.changed.length, 0);
+    const inside = tests.some((g) => g.changed.some((i) => i.key === picked));
+    const rest = folded(`Tests · ${count} changed`, tests.flatMap(section), opened.has('tests') || inside);
+    rest.dataset.id = 'tests';
+    nodes.push(rest);
+  }
+  $('#outline').replaceChildren(...nodes);
+}
+
+function drawCode() {
+  const item = data?.items.find((i) => i.key === picked);
+  if (!item) {
+    const text = data?.binary ? 'Binary file' : files.length ? 'No text changes' : 'No changes';
+    return $('#code').replaceChildren(el('div', { className: 'empty', textContent: text }));
+  }
+  const row = (pair) => {
+    const side = (index, lines, mark) => {
+      const kind = index === undefined ? 'none' : pair.changed ? mark : '';
+      return [el('td', { className: `n ${kind}`, textContent: index === undefined ? '' : index + 1 }), el('td', { className: kind, textContent: lines[index] ?? '' })];
+    };
+    return el('tr', {}, ...side(pair.old, data.before, 'del'), ...side(pair.new, data.after, 'add'));
+  };
+  const body = el('tbody');
+  for (const part of fold(sideBySide(item.rows), 3)) {
+    if (!part.hidden) body.append(...part.pairs.map(row));
+    else {
+      const line = el('tr', { className: 'fold' }, el('td', { colSpan: 4, textContent: `⋯ ${part.pairs.length} unchanged lines` }));
+      line.onclick = () => line.replaceWith(...part.pairs.map(row));
+      body.append(line);
+    }
+  }
+  const cols = el('colgroup', {}, el('col', { className: 'n' }), el('col'), el('col', { className: 'n' }), el('col'));
+  $('#code').replaceChildren(
+    el('div', { id: 'title', textContent: [item.group, item.name ?? (data.items.length === 1 ? file : 'Outside methods')].filter(Boolean).join(' › ') }),
+    el('table', {}, cols, body));
+}
+
+function pick(key) {
+  picked = key;
+  drawOutline();
+  drawCode();
+  $('#code').scrollTop = 0;
+}
+
+async function loadFile() {
+  const my = ++turn;
+  const next = file ? await get('/api/changes', { base: base.value, file }) : null;
+  if (my !== turn) return;
+  const text = JSON.stringify([file, next]);
+  if (text === shown.data) return;
+  shown.data = text;
+  data = next ?? { items: [] };
+  setKeys(data.items);
+  if (!data.items.some((i) => i.key === picked)) {
+    const groups = outline(data.items);
+    picked = (groups.flatMap((g) => g.changed)[0] ?? data.items[0])?.key ?? null;
+  }
+  drawOutline();
+  drawCode();
+}
+
+async function openFile(path) {
+  file = path;
+  picked = null;
+  drawFiles();
+  await guard(loadFile);
+  $('#code').scrollTop = 0;
+}
+
+async function refresh() {
+  const wanted = base.value;
+  const next = await get('/api/files', { base: wanted });
+  if (wanted !== base.value) return;
+  const text = JSON.stringify(next);
+  if (text !== shown.files) {
+    shown.files = text;
+    files = next;
+    if (!files.some((f) => f.path === file)) {
+      file = files[0]?.path ?? null;
+      picked = null;
+    }
+    drawFiles();
+  }
+  await loadFile();
+}
+
+async function guard(work) {
+  try {
+    await work();
+    $('#error').textContent = '';
+  } catch (e) {
+    $('#error').textContent = e.message;
+  }
+}
+
+async function loadCommits() {
+  const { name, commits } = await get('/api/repo');
+  $('#repo').textContent = name;
+  document.title = `${name} – diff-lens`;
+  const text = JSON.stringify(commits);
+  if (text === shown.commits) return;
+  shown.commits = text;
+  const value = base.value;
+  base.replaceChildren(new Option('Uncommitted changes', ''), ...commits.map((c) => new Option(`Since ${c.id} ${c.subject}`, c.id)));
+  base.value = value;
+  if (base.selectedIndex < 0) base.value = '';
+}
+
+base.onchange = () => {
+  file = picked = null;
+  shown = { ...shown, files: '', data: '' };
+  guard(refresh);
+};
+await guard(async () => {
+  await loadCommits();
+  // 커밋까지 끝난 뒤에 열었으면 마지막 커밋을 보여준다
+  if (!(await get('/api/files', { base: '' })).length && base.options.length > 1) base.selectedIndex = 1;
+  await refresh();
+});
+(async function poll() {
+  await new Promise((r) => setTimeout(r, 1500));
+  if (!document.hidden) await guard(async () => { await loadCommits(); await refresh(); });
+  poll();
+})();
+</script>
+</html>

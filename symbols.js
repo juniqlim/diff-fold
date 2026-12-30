@@ -1,0 +1,72 @@
+import { createRequire } from 'node:module';
+import { extname } from 'node:path';
+import { Language, Parser } from 'web-tree-sitter';
+
+const require = createRequire(import.meta.url);
+
+const rustKinds = {
+  function_item: 'fn', function_signature_item: 'fn', struct_item: 'struct', enum_item: 'enum', union_item: 'union',
+  const_item: 'const', static_item: 'static', type_item: 'type', macro_definition: 'macro',
+};
+const field = (node, name) => node.childForFieldName(name)?.text;
+
+function rust(root) {
+  const list = [];
+  const walk = (parent, path) => {
+    let lead = null; // 바로 위에 붙은 주석과 속성은 그 메서드에 넣는다
+    for (const node of parent.namedChildren) {
+      if (node.type === 'line_comment' || node.type === 'block_comment' || node.type === 'attribute_item') {
+        lead ??= node;
+        continue;
+      }
+      const first = lead ?? node;
+      lead = null;
+      const kind = rustKinds[node.type];
+      const body = node.childForFieldName('body');
+      const name = field(node, 'name');
+      const at = (label) => [path, label].filter(Boolean).join('::');
+      if (kind) {
+        const own = ['struct', 'enum', 'union'].includes(kind); // 타입 정의는 그 타입의 메서드와 묶는다
+        list.push({ group: own ? at(name) : path, name, kind, start: first.startPosition.row, end: node.endPosition.row });
+      } else if (node.type === 'mod_item' && body) walk(body, at(name));
+      else if (node.type === 'trait_item') walk(body, at(name));
+      else if (node.type === 'impl_item' && body) {
+        const trait = field(node, 'trait');
+        const type = trait ? field(node, 'type') : field(node, 'type').replace(/<.*/s, '');
+        walk(body, at(trait ? `${trait} for ${type}` : type));
+      }
+    }
+  };
+  walk(root, '');
+  return list;
+}
+
+const languages = {
+  '.rs': { wasm: 'tree-sitter-rust/tree-sitter-rust.wasm', extract: rust },
+};
+const parsers = new Map();
+
+async function parserFor(ext) {
+  if (!parsers.has(ext)) {
+    parsers.set(ext, (async () => {
+      await Parser.init();
+      const parser = new Parser();
+      parser.setLanguage(await Language.load(require.resolve(languages[ext].wasm)));
+      return parser;
+    })());
+  }
+  return parsers.get(ext);
+}
+
+export const supports = (file) => Object.hasOwn(languages, extname(file));
+
+export async function symbolsOf(file, text) {
+  const ext = extname(file);
+  if (!supports(file)) return [];
+  const tree = (await parserFor(ext)).parse(text);
+  try {
+    return languages[ext].extract(tree.rootNode);
+  } finally {
+    tree.delete();
+  }
+}
