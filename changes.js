@@ -58,13 +58,18 @@ function split({ lines, symbols }) {
   const taken = new Set();
   const seen = new Map();
   const parts = new Map();
+  // 함수 안의 함수처럼 겹치면 더 작은 쪽이 갖는다
+  const own = new Map();
+  for (const symbol of [...symbols].sort((a, b) => (a.end - a.start) - (b.end - b.start))) {
+    const rows = range(symbol.start, symbol.end).filter((i) => !taken.has(i));
+    rows.forEach((i) => taken.add(i));
+    own.set(symbol, rows);
+  }
   for (const symbol of symbols) {
     const name = JSON.stringify([symbol.group, symbol.name, symbol.kind]);
     const nth = seen.get(name) ?? 0;
     seen.set(name, nth + 1);
-    const rows = range(symbol.start, symbol.end).filter((i) => !taken.has(i));
-    rows.forEach((i) => taken.add(i));
-    parts.set(`${name}#${nth}`, { symbol, rows });
+    parts.set(`${name}#${nth}`, { symbol, rows: own.get(symbol) });
   }
   return { parts, rest: lines.map((_, i) => i).filter((i) => !taken.has(i)) };
 }

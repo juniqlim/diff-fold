@@ -1,3 +1,4 @@
+import { javascript } from './javascript.js';
 import { Language, Parser } from 'web-tree-sitter';
 
 // node:path는 브라우저에 없다
@@ -30,7 +31,7 @@ function rust(root) {
         const own = ['struct', 'enum', 'union'].includes(kind); // 타입 정의는 그 타입의 메서드와 묶는다
         list.push({
           group: own ? at(name) : path, name, kind, start: first.startPosition.row, end: node.endPosition.row,
-          signature: oneLine(body ? node.text.slice(0, body.startIndex - node.startIndex) : node.text), body: body?.text ?? '',
+          signature: body ? node.text.slice(0, body.startIndex - node.startIndex) : node.text, body: body?.text ?? '',
         });
       } else if (node.type === 'mod_item' && body) walk(body, at(name));
       else if (node.type === 'trait_item') walk(body, at(name));
@@ -45,8 +46,10 @@ function rust(root) {
   return list;
 }
 
+const js = { wasm: 'tree-sitter-javascript/tree-sitter-javascript.wasm', extract: javascript };
 const languages = {
   '.rs': { wasm: 'tree-sitter-rust/tree-sitter-rust.wasm', extract: rust },
+  ...Object.fromEntries(['.js', '.mjs', '.cjs', '.jsx'].map((ext) => [ext, js])),
 };
 const parsers = new Map();
 
@@ -69,7 +72,7 @@ export async function symbolsOf(file, text) {
   if (!supports(file)) return [];
   const tree = (await parserFor(ext)).parse(text);
   try {
-    return languages[ext].extract(tree.rootNode);
+    return languages[ext].extract(tree.rootNode).map((s) => ({ ...s, signature: oneLine(s.signature) }));
   } finally {
     tree.delete();
   }

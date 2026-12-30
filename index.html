@@ -155,7 +155,8 @@ function method(item) {
   const label = item.name === null ? (whole ? 'Whole file' : 'Other lines') : null;
   const parts = item.before !== null && item.after !== null ? wordDiff(item.before, item.after) : null;
   const bold = (text) => { // 인자가 길어도 이름이 먼저 보이게 한다
-    const at = text.search(new RegExp(`\\b${item.name}\\b`));
+    const name = item.name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'); // 테스트 이름에는 기호와 한글도 있다
+    const at = text.search(new RegExp(`(?<![\\p{L}\\p{N}_$])${name}(?![\\p{L}\\p{N}_$])`, 'u'));
     return at < 0 ? [text] : [text.slice(0, at), el('b', { textContent: item.name }), text.slice(at + item.name.length)];
   };
   const sign = (text, words, tag) => {
