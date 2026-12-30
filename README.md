@@ -23,3 +23,12 @@ ln -s "$PWD/skills/diff-fold" ~/.claude/skills/diff-fold
 ```
 
 설명은 대상 저장소의 `.git/diff-fold.json`에, 당시 코드는 `refs/diff-fold/`에 저장된다. 변경이나 커밋에 섞이지 않고, 보통의 `git push`로는 올라가지 않는다.
+
+설명을 나누려면 따로 올리고 받는다. 코드는 올리지 않고, 이미 푸시한 커밋의 번호와 설명만 올린다.
+
+```bash
+node note.js share /path/to/repo all  # origin에 올린다
+node note.js fetch /path/to/repo      # origin에서 받는다
+```
+
+이 저장소도 커밋마다 설명을 달아 두었다. 받은 뒤 뷰어의 `Explained work`에서 고르면 보인다.
