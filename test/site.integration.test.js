@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { wasms } from '../symbols.js';
 
 test('웹에 올릴 폴더에 필요한 파일이 빠짐없이 있다', async (t) => {
   const out = await mkdtemp(join(tmpdir(), 'diff-fold-site-'));
@@ -30,4 +31,5 @@ test('웹에 올릴 폴더에 필요한 파일이 빠짐없이 있다', async (t
   };
   visit(join(out, 'index.html'), html);
   assert.ok(seen.has(join(out, 'v1', 'github.js')));
+  for (const path of wasms) assert.ok(path.startsWith('./') ? existsSync(join(out, 'v1', path)) : Object.hasOwn(map, path), path);
 });

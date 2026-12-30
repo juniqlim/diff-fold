@@ -47,7 +47,12 @@ typealias T = Int
   assert.deepEqual([signatures[0], signatures[1], signatures[2]], ['@Ann data class A(val x: Int) : B()', 'override fun go(a: Int): Int', 'fun one()']);
 });
 
-test('파일 끝에 줄바꿈이 없어도 읽고, 테스트를 묶는다', async () => {
+test('백틱 없이 쓴 한글 이름을 읽는다', async () => {
+  assert.deepEqual(await brief('class ArticleTest {\n    @Test\n    fun 생성() {\n    }\n}\nfun 뒤() = 1'),
+    [['tests::ArticleTest', 'ArticleTest', 'class', 1, 5], ['tests::ArticleTest', '생성', 'fn', 2, 4], ['', '뒤', 'fn', 6, 6]]);
+});
+
+test('@Test가 있는 클래스는 테스트로 묶는다', async () => {
   assert.deepEqual(await brief('internal class ATest {\n    @Test\n    fun `더하기 한다`() {\n        check { A("가") }.ok()\n    }\n}'),
     [['tests::ATest', 'ATest', 'class', 1, 6], ['tests::ATest', '더하기 한다', 'fn', 2, 5]]);
 });

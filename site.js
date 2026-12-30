@@ -10,9 +10,10 @@ const code = join(out, version);
 mkdirSync(code, { recursive: true });
 for (const name of ['changes.js', 'classes.js', 'compare.js', 'github.js', 'javascript.js', 'notes.js', 'python.js', 'routes.js', 'shared.js', 'symbols.js', 'syntax.js', 'view.js']) cpSync(here(name), join(code, name));
 cpSync(here('source-web.js'), join(code, 'source.js'));
+for (const path of wasms.filter((p) => p.startsWith('./'))) cpSync(here(path), join(code, path)); // 저장소에 직접 넣은 파서
 const modules = {
   'web-tree-sitter': 'web-tree-sitter/web-tree-sitter.js',
-  ...Object.fromEntries(wasms.map((path) => [path, path])),
+  ...Object.fromEntries(wasms.filter((path) => !path.startsWith('./')).map((path) => [path, path])),
   'web-tree-sitter/web-tree-sitter.wasm': 'web-tree-sitter/web-tree-sitter.wasm',
 };
 const imports = {};
