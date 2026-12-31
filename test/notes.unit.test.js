@@ -46,3 +46,11 @@ test('없는 메서드, 안 바뀐 메서드, 빈 설명은 저장하지 않고 
   await assert.rejects(stamp({ a: ' ' }, items, ['a', 'b']), /a/);
   await assert.rejects(stamp({ a: 3 }, items, ['a', 'b']), /a/);
 });
+
+test('나누지 못하던 파일을 이제 나눠도 파일 전체에 단 설명이 남는다', async () => {
+  const row = (name, status, n) => ({ group: '', name, kind: 'section', status, rows: [{ type: 'add', new: n }] });
+  const whole = [{ ...row(null, 'added', 0), rows: [{ type: 'add', new: 0 }, { type: 'add', new: 1 }] }];
+  const saved = await stamp({ '*': '전체' }, whole, ['a', 'b']);
+  const { items } = await attach([row('A', 'same', 0), row('B', 'changed', 1)], ['a', 'b'], saved);
+  assert.deepEqual(items.map((i) => i.note), [undefined, { text: '전체', stale: false }]);
+});

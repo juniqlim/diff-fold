@@ -101,7 +101,7 @@ export function ownersOf(items) {
   const types = new Set(items.filter(isType).map((i) => i.group));
   const owners = new Map();
   for (const item of items) {
-    const own = item.kind === 'fn' && (item.group === item.name || item.group.endsWith(`::${item.name}`));
+    const own = ['fn', 'section'].includes(item.kind) && (item.group === item.name || item.group.endsWith(`::${item.name}`));
     if (own && !types.has(item.group) && !owners.has(item.group)) owners.set(item.group, item);
   }
   return owners;

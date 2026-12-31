@@ -1,6 +1,7 @@
 import { java, kotlin } from './classes.js';
 import { highlight } from './highlight.js';
 import { javascript } from './javascript.js';
+import { markdown } from './markdown.js';
 import { python } from './python.js';
 import { parts } from './syntax.js';
 import { Language, Parser } from 'web-tree-sitter';
@@ -83,11 +84,13 @@ async function parserFor(ext) {
   return parsers.get(ext);
 }
 
-export const supports = (file) => Object.hasOwn(languages, extname(file));
+export const isMarkdown = (file) => /^\.(md|markdown)$/i.test(extname(file));
+const isCode = (file) => Object.hasOwn(languages, extname(file));
+export const supports = (file) => isCode(file) || isMarkdown(file);
 
 async function withTree(file, text, use) {
   const ext = extname(file);
-  if (!supports(file)) return [];
+  if (!isCode(file)) return [];
   const { extract, repair } = languages[ext];
   const parser = await parserFor(ext);
   let tree = parser.parse(text);
@@ -104,5 +107,6 @@ async function withTree(file, text, use) {
   }
 }
 
-export const symbolsOf = (file, text) => withTree(file, text, (root, extract) => extract(root).map((s) => ({ ...s, signature: oneLine(s.signature) })));
+export const symbolsOf = async (file, text) => (isMarkdown(file) ? markdown(text)
+  : withTree(file, text, (root, extract) => extract(root).map((s) => ({ ...s, signature: oneLine(s.signature) }))));
 export const tokensOf = (file, text) => withTree(file, text, (root) => highlight(root, text.split('\n')));

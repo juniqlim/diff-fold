@@ -48,5 +48,10 @@ export async function attach(items, lines, saved = {}) {
     if (id === list[0].group) groups[id] = note;
     else notes.set(list[0], note);
   }
+  // 전에는 나누지 못해 파일 전체에 단 설명은 처음 바뀐 곳에 보인다
+  const first = items.find((i) => i.status !== 'same');
+  if (first && Object.hasOwn(saved, '*') && !items.some((i) => i.name === null) && !notes.has(first)) {
+    notes.set(first, { text: saved['*'].text, stale: saved['*'].mark !== await mark(items, lines) });
+  }
   return { items: items.map((i) => (notes.has(i) ? { ...i, note: notes.get(i) } : i)), groups };
 }

@@ -19,6 +19,7 @@ npm start -- /path/to/repo
 구조는 Rust, JavaScript, TypeScript, Java, Kotlin, Python을 지원하고, 다른 파일은 파일 전체의 변경으로 보여준다.
 
 파일 하나를 통째로 읽으려면 주소 뒤에 `/?base=read:src/app.rs`를 붙인다. 바뀐 것과 상관없이 메서드가 접힌 채로 나온다.
+마크다운(`/?base=read:README.md`)은 제목별로 접히고, 펼치면 서식을 입혀 보여준다. 비교할 때는 제목별로 나눠 원문을 보여준다.
 
 고칠 곳을 에이전트에 알리려면 줄이나 메서드에 마우스를 올려 복사 버튼을 누른다. `git.js:42 openRepo::from`처럼 위치가 복사된다. Shift를 누르고 다른 줄의 버튼을 누르면 범위가 복사된다.
 
