@@ -1,6 +1,8 @@
 import { java, kotlin } from './classes.js';
+import { highlight } from './highlight.js';
 import { javascript } from './javascript.js';
 import { python } from './python.js';
+import { parts } from './syntax.js';
 import { Language, Parser } from 'web-tree-sitter';
 
 // node:path는 브라우저에 없다
@@ -33,7 +35,7 @@ function rust(root) {
         const own = ['struct', 'enum', 'union'].includes(kind); // 타입 정의는 그 타입의 메서드와 묶는다
         list.push({
           group: own ? at(name) : path, name, kind, start: first.startPosition.row, end: node.endPosition.row,
-          signature: body ? node.text.slice(0, body.startIndex - node.startIndex) : node.text, body: body?.text ?? '',
+          ...parts(node, body),
         });
       } else if (node.type === 'mod_item' && body) walk(body, at(name));
       else if (node.type === 'trait_item') walk(body, at(name));
@@ -83,7 +85,7 @@ async function parserFor(ext) {
 
 export const supports = (file) => Object.hasOwn(languages, extname(file));
 
-export async function symbolsOf(file, text) {
+async function withTree(file, text, use) {
   const ext = extname(file);
   if (!supports(file)) return [];
   const { extract, repair } = languages[ext];
@@ -96,8 +98,11 @@ export async function symbolsOf(file, text) {
       (better ? tree : again).delete();
       if (better) tree = again;
     }
-    return extract(tree.rootNode).map((s) => ({ ...s, signature: oneLine(s.signature) }));
+    return use(tree.rootNode, extract);
   } finally {
     tree.delete();
   }
 }
+
+export const symbolsOf = (file, text) => withTree(file, text, (root, extract) => extract(root).map((s) => ({ ...s, signature: oneLine(s.signature) })));
+export const tokensOf = (file, text) => withTree(file, text, (root) => highlight(root, text.split('\n')));

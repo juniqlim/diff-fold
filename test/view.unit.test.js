@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, layout, outline, place, sideBySide, wordDiff } from '../view.js';
+import { flat, fold, layout, outline, paint, place, sideBySide, signTokens, wordDiff } from '../view.js';
 
 const item = (group, name, status) => ({ group, name, status });
 
@@ -77,4 +77,46 @@ test('에이전트에 붙여 넣을 위치를 만든다', () => {
 test('지금 파일에 없는 코드는 내용까지 넣는다', () => {
   const text = place('git.js', { group: '', name: 'known', kind: 'fn' }, ['a', '```', 'c'], 0, 1, 'before the change');
   assert.equal(text, 'git.js:1-2 known (before the change)\n````\na\n```\n````\n');
+});
+
+test('한 줄을 칠할 조각으로 나누고 글자를 빠뜨리지 않는다', () => {
+  assert.deepEqual(paint('let a = 1;', [[0, 3, 'keyword'], [8, 9, 'number']]),
+    [{ text: 'let', kind: 'keyword' }, { text: ' a = ' }, { text: '1', kind: 'number' }, { text: ';' }]);
+  assert.deepEqual(paint('그대로'), [{ text: '그대로' }]);
+  assert.deepEqual(paint('', []), []);
+});
+
+test('한 줄의 일부만 칠할 수 있다', () => {
+  assert.deepEqual(paint('let a = 12;', [[0, 3, 'keyword'], [8, 10, 'number']], 1, 9),
+    [{ text: 'et', kind: 'keyword' }, { text: ' a = ' }, { text: '1', kind: 'number' }]);
+});
+
+test('한 줄로 편 시그니처에 원래 코드의 색을 옮긴다', () => {
+  const lines = ['x', '  fn go(', '    a: A,', '  ) {'];
+  const tokens = [[], [[2, 4, 'keyword'], [5, 7, 'function']], [[7, 8, 'type']], []];
+  assert.deepEqual(signTokens('fn go(a: A)', lines, tokens, { row: 1, column: 2 }), [[0, 2, 'keyword'], [3, 5, 'function'], [9, 10, 'type']]);
+});
+
+const fn = (group, name, status = 'same') => ({ group, name, kind: 'fn', status });
+const tree = (list) => list.map((i) => (i.inner ? [i.name, tree(i.inner.changed), tree(i.inner.same)] : i.name));
+const brief = (items) => outline(items).map((g) => [g.group, tree(g.changed), tree(g.same)]);
+
+test('안쪽 함수는 바깥 함수 아래에 넣는다', () => {
+  assert.deepEqual(brief([fn('', 'a', 'added'), fn('b', 'b', 'added'), fn('b', 'in', 'added'), fn('b', 'keep'), fn('', 'c', 'added')]),
+    [['', ['a', ['b', ['in'], ['keep']], 'c'], []]]);
+});
+
+test('안쪽 함수만 바뀌어도 바깥 함수를 함께 보인다', () => {
+  const items = [fn('b', 'b'), fn('b::in', 'in'), fn('b::in', 'deep', 'changed'), fn('d', 'd'), fn('d', 'e')];
+  assert.deepEqual(brief(items), [['', [['b', [['in', ['deep'], []]], []]], [['d', [], ['e']]]]]);
+  assert.equal(flat(outline(items)[0].changed).length, 3);
+});
+
+test('메서드의 안쪽 함수는 클래스 묶음에 남고, 이름이 클래스와 같은 생성자는 메서드다', () => {
+  assert.deepEqual(brief([{ ...fn('A', 'A', 'changed'), kind: 'class' }, fn('A', 'A', 'changed'), fn('A::go', 'go', 'changed'), fn('A::go', 'in', 'changed')]),
+    [['A', ['A', 'A', ['go', ['in'], []]], []]]);
+});
+
+test('묶음이 없는 함수는 앞 클래스의 메서드로 보이지 않게 맨 앞에 둔다', () => {
+  assert.deepEqual(brief([fn('A', 'x', 'changed'), fn('', 'y', 'changed')]).map(([group]) => group), ['', 'A']);
 });

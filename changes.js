@@ -91,7 +91,7 @@ export function changes(before, after) {
     const status = !was ? 'added' : !now ? 'removed' : added || removed ? 'changed' : 'same';
     return {
       group: symbol.group, name: symbol.name, kind: symbol.kind, status, added, removed, rows,
-      before: was?.signature ?? null, after: now?.signature ?? null, body: was?.body !== now?.body,
+      before: was?.signature ?? null, after: now?.signature ?? null, beforeAt: was?.at, afterAt: now?.at, body: was?.body !== now?.body,
     };
   };
 

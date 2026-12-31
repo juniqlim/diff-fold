@@ -17,7 +17,7 @@ export function* members(parent, leads) {
   }
 }
 
-// 접었을 때 보일 부분과 본문을 나눈다
+// 접었을 때 보일 부분과 본문을 나눈다. at은 그 부분이 시작하는 위치다
 export const parts = (node, body) => ({
-  signature: body ? node.text.slice(0, body.startIndex - node.startIndex) : node.text, body: body?.text ?? '',
+  at: node.startPosition, signature: body ? node.text.slice(0, body.startIndex - node.startIndex) : node.text, body: body?.text ?? '',
 });

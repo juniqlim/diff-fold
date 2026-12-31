@@ -28,10 +28,11 @@
   .side .sign { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .side .count { white-space: nowrap; }
   .caret { display: inline-block; width: 10px; margin-right: 2px; color: #78909c; }
-  .removed .sign { color: #b3261e; } .added .sign { color: #1b7f3b; } .same .sign { color: #78909c; }
+  .removed:not(.open) .side:first-child { background: #fdeceb; } body:not(.reading) .added:not(.open) .side:last-child { background: #e6f6ea; }
   .sign del { background: #ffd0cc; text-decoration: none; } .sign ins { background: #b9ecc6; text-decoration: none; }
   .note { grid-column: 1 / -1; padding: 0 10px 5px 30px; font: 13px/1.5 system-ui, sans-serif; color: #37474f; overflow-wrap: anywhere; white-space: pre-line; }
   .role { padding: 0 12px 6px; }
+  .inner .side, .inner .more { padding-left: 34px; } .inner .note { padding-left: 54px; } .inner .inner .side, .inner .inner .more { padding-left: 58px; } .inner .inner .note { padding-left: 78px; }
   .note.stale { color: #90a4ae; } .note em { margin-right: 6px; color: #9a6700; font-style: normal; font-size: 12px; }
   .more { display: block; width: 100%; padding: 4px 12px; border: 0; background: #f7f9fa; color: #607d8b; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
   .more:hover { background: #e8eef1; }
@@ -39,7 +40,7 @@
   #start input, #start button { font: inherit; padding: 5px 9px; }
   [hidden] { display: none !important; }
   .reading nav { display: none; } .reading #code { grid-column: 1 / -1; }
-  .reading .head { grid-template-columns: 1fr; } .reading .added .sign { color: inherit; } .reading .count { color: #90a4ae; }
+  .reading .head { grid-template-columns: 1fr; } .reading .count { color: #90a4ae; }
   .reading td.add { background: none; }
   .empty { padding: 24px; color: #78909c; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/1.55 ui-monospace, monospace; }
@@ -52,6 +53,8 @@
   .method { position: relative; } .method > .copy { top: 5px; right: 8px; } .head .side:last-child { padding-right: 34px; }
   td.del { background: #fdeceb; } td.add { background: #e6f6ea; } td.none { background: #f4f6f7; }
   td:nth-child(3) { border-left: 1px solid #cfd8dc; }
+  .keyword { color: #7b30b8; } .string, .number { color: #0b5cad; } .comment { color: #5f6b73; } .type { color: #00626f; } .function { color: #7a4f00; }
+  .same .sign, .same .sign span { color: #78909c; }
   tr.fold td { background: #eef3f7; color: #546e7a; text-align: center; cursor: pointer; }
 </style>
 <header><strong id="repo"></strong><select id="base" aria-label="Compare from"></select><button id="summary" aria-expanded="false" hidden></button><span id="error" role="alert"></span></header>
@@ -65,7 +68,7 @@
   To see uncommitted changes, <a href="https://github.com/juniqlim/diff-fold">run it on your computer</a>.</p>
 </form>
 <script type="module">
-import { fold, layout, place, sideBySide, wordDiff } from './view.js';
+import { flat, fold, layout, paint, place, sideBySide, signTokens, wordDiff } from './view.js';
 import { get, live, ready } from './source.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -133,13 +136,16 @@ const copyLine = (item, old, index) => copyButton(item, old, (event) => {
   return [anchor.index, index];
 }, 'Copy location (Shift-click for a range)');
 
+const code = (text = '', ...range) => paint(text, ...range).map((part) => (part.kind ? el('span', { className: part.kind, textContent: part.text }) : part.text));
+
 function table(item) {
   const row = (pair) => {
-    const side = (index, lines, mark) => {
+    const side = (index, when, mark) => {
+      const lines = data[when];
       const kind = index === undefined ? 'none' : pair.changed ? mark : '';
-      return [el('td', { className: `n ${kind}`, textContent: index === undefined ? '' : index + 1 }, ...(index === undefined ? [] : [copyLine(item, lines === data.before, index)])), el('td', { className: kind, textContent: lines[index] ?? '' })];
+      return [el('td', { className: `n ${kind}`, textContent: index === undefined ? '' : index + 1 }, ...(index === undefined ? [] : [copyLine(item, when === 'before', index)])), el('td', { className: kind }, ...code(lines[index], data.tokens[when][index]))];
     };
-    return el('tr', {}, ...(reading() ? [] : side(pair.old, data.before, 'del')), ...side(pair.new, data.after, 'add'));
+    return el('tr', {}, ...(reading() ? [] : side(pair.old, 'before', 'del')), ...side(pair.new, 'after', 'add'));
   };
   const body = el('tbody');
   for (const part of fold(sideBySide(item.rows), 3)) {
@@ -185,16 +191,26 @@ function method(item) {
   const whole = data.items.length === 1 && item.name === null;
   const label = item.name === null ? (whole ? 'Whole file' : 'Other lines') : null;
   const parts = item.before !== null && item.after !== null ? wordDiff(item.before, item.after) : null;
-  const bold = (text) => { // 인자가 길어도 이름이 먼저 보이게 한다
-    const name = item.name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'); // 테스트 이름에는 기호와 한글도 있다
-    const at = text.search(new RegExp(`(?<![\\p{L}\\p{N}_$])${name}(?![\\p{L}\\p{N}_$])`, 'u'));
-    return at < 0 ? [text] : [text.slice(0, at), el('b', { textContent: item.name }), text.slice(at + item.name.length)];
-  };
-  const sign = (text, words, tag) => {
+  // when은 before나 after, words는 앞뒤를 견줘 나눈 [같은 앞, 달라진 가운데, 같은 뒤]다
+  const sign = (when, words, tag) => {
     const node = el('span', { className: 'sign' });
     if (label) node.textContent = label;
-    else if (words) node.append(...bold(words[0]), el(tag, { textContent: words[1] }), words[2]);
-    else node.append(...bold(text ?? ''));
+    if (label || item[when] === null) return node;
+    const text = item[when];
+    const tokens = signTokens(text, data[when], data.tokens[when], item[`${when}At`]);
+    const part = (from, to) => code(text, tokens, from, to);
+    const head = words ? words[0].length : text.length;
+    const name = item.name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'); // 테스트 이름에는 기호와 한글도 있다
+    const at = text.slice(0, head).search(new RegExp(`(?<![\\p{L}\\p{N}_$])${name}(?![\\p{L}\\p{N}_$])`, 'u'));
+    if (at < 0) node.append(...part(0, head));
+    else { // 인자가 길어도 이름이 먼저 보이게 한다
+      const end = at + item.name.length;
+      node.append(...part(0, at), el('b', {}, ...part(at, end)), ...part(end, head));
+    }
+    if (words) {
+      const tail = head + words[1].length;
+      node.append(el(tag, {}, ...part(head, tail)), ...part(tail, text.length));
+    }
     return node;
   };
   const count = el('span', { className: 'count' });
@@ -202,11 +218,12 @@ function method(item) {
   if (reading()) count.append(`${item.added} lines`);
   else if (item.added) count.append(el('span', { className: 'plus', textContent: `+${item.added} ` }));
   if (item.removed) count.append(el('span', { className: 'minus', textContent: `−${item.removed}` }));
-  const now = sign(item.after, parts?.[1], 'ins');
+  const now = sign('after', parts?.[1], 'ins');
   const head = el('button', { className: 'head' }, ...(reading()
     ? [el('span', { className: 'side' }, caret(), now, count)]
-    : [el('span', { className: 'side' }, caret(), sign(item.before, parts?.[0], 'del')), el('span', { className: 'side' }, now, count)]));
-  if (item.note) head.append(noteLine('span', item.note, 'note'));
+    : [el('span', { className: 'side' }, caret(), sign('before', parts?.[0], 'del')), el('span', { className: 'side' }, now, count)]));
+  const role = item.inner && data.groups[item.group]; // 안쪽 함수까지 묶어서 단 설명
+  for (const note of [role, item.note]) if (note) head.append(noteLine('span', note, 'note'));
   const box = foldable(item.key, el('div', { className: `method ${item.status}` }), head, () => table(item));
   const old = item.status === 'removed';
   const own = item.rows.map((r) => (old ? r.old : r.new)).filter((i) => i !== undefined);
@@ -221,13 +238,24 @@ function more(key, text, content) {
 
 function section(g) {
   const nodes = [];
-  if (g.group) nodes.push(el('div', { className: 'group', textContent: g.group }));
+  if (g.group) nodes.push(el('div', { className: 'group type', textContent: g.group }));
   const role = data.groups[g.group];
   if (role) nodes.push(noteLine('div', role, 'note role'));
-  nodes.push(...g.changed.map(method));
-  if (!g.changed.length && !role) nodes.push(...g.same.map(method));
-  else if (g.same.length) nodes.push(more(`same:${g.group}`, `${g.same.length} unchanged`, () => g.same.map(method)));
+  return [...nodes, ...methods(g, `same:${g.group}`, g.changed.length || role)];
+}
+
+// 바뀐 것이 있으면 안 바뀐 것은 접는다
+function methods({ changed, same }, key, folds) {
+  const nodes = changed.flatMap(withInner);
+  if (!folds) nodes.push(...same.flatMap(withInner));
+  else if (same.length) nodes.push(more(key, `${flat(same).length} unchanged`, () => same.flatMap(withInner)));
   return nodes;
+}
+
+function withInner(item) {
+  if (!item.inner) return [method(item)];
+  const { changed } = item.inner;
+  return [method(item), el('div', { className: 'inner' }, ...methods(item.inner, `inner:${item.key}`, changed.length || item.status !== 'same'))];
 }
 
 function drawCode() {
@@ -236,12 +264,12 @@ function drawCode() {
     return $('#code').replaceChildren(el('div', { className: 'empty', textContent: text }));
   }
   const { main, tests, still, outside } = layout(data.items, data.groups);
-  const sum = (list, kind) => list.reduce((n, g) => n + g[kind].length, 0);
+  const count = (list, kind) => list.flatMap((g) => flat(g[kind])).filter((i) => (i.status === 'same') === (kind === 'same')).length;
   const word = reading() ? '' : ' changed';
   const nodes = main.flatMap(section);
   if (outside.length) nodes.push(more('outside', `Outside methods · ${outside.length}${word}`, () => outside.map(method)));
-  if (tests.length) nodes.push(more('tests', `Tests · ${sum(tests, 'changed')}${word}`, () => tests.flatMap(section)));
-  if (still.length) nodes.push(more('still', `Unchanged types · ${sum(still, 'same')} methods`, () => still.flatMap(section)));
+  if (tests.length) nodes.push(more('tests', `Tests · ${count(tests, 'changed')}${word}`, () => tests.flatMap(section)));
+  if (still.length) nodes.push(more('still', `Unchanged types · ${count(still, 'same')} methods`, () => still.flatMap(section)));
   document.body.classList.toggle('reading', reading());
   const top = $('#code').scrollTop;
   $('#code').replaceChildren(...nodes);
