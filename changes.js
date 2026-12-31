@@ -1,3 +1,5 @@
+import { outerOf, ownersOf } from './view.js';
+
 // Myers 알고리즘. 이전 줄과 이후 줄을 맞춰 same/del/add 목록으로 만든다
 export function lineDiff(a, b) {
   let head = 0;
@@ -65,8 +67,11 @@ function split({ lines, symbols }) {
     rows.forEach((i) => taken.add(i));
     own.set(symbol, rows);
   }
+  const owners = ownersOf(symbols);
   for (const symbol of symbols) {
-    const name = JSON.stringify([symbol.group, symbol.name, symbol.kind]);
+    // 안쪽 함수가 생기거나 없어지면 묶음이 달라지지만 같은 함수다
+    const home = owners.get(symbol.group) === symbol ? outerOf(symbol) : symbol.group;
+    const name = JSON.stringify([home, symbol.name, symbol.kind]);
     const nth = seen.get(name) ?? 0;
     seen.set(name, nth + 1);
     parts.set(`${name}#${nth}`, { symbol, rows: own.get(symbol) });
@@ -90,7 +95,8 @@ export function changes(before, after) {
     const removed = rows.filter((r) => r.type === 'del').length;
     const status = !was ? 'added' : !now ? 'removed' : added || removed ? 'changed' : 'same';
     return {
-      group: symbol.group, name: symbol.name, kind: symbol.kind, status, added, removed, rows,
+      group: was?.group.length > symbol.group.length ? was.group : symbol.group, // 한쪽에만 안쪽 함수가 있으면 그것을 담는 묶음
+      name: symbol.name, kind: symbol.kind, status, added, removed, rows,
       before: was?.signature ?? null, after: now?.signature ?? null, beforeAt: was?.at, afterAt: now?.at, body: was?.body !== now?.body,
     };
   };

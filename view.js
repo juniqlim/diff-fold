@@ -97,7 +97,7 @@ const isTest = (group) => group.split('::').some((part) => /^tests?$/.test(part)
 export const isType = (item) => ['struct', 'enum', 'union', 'class', 'interface'].includes(item.kind);
 
 // 안쪽 함수가 있는 함수를 [묶음 이름, 함수]로 찾는다. 이름이 타입과 같은 생성자는 아니다
-function ownersOf(items) {
+export function ownersOf(items) {
   const types = new Set(items.filter(isType).map((i) => i.group));
   const owners = new Map();
   for (const item of items) {
@@ -106,6 +106,9 @@ function ownersOf(items) {
   }
   return owners;
 }
+
+// 바깥 함수가 놓인 곳. 묶음 이름에서 자기 이름을 뺀다
+export const outerOf = ({ group, name }) => group.slice(0, -name.length).replace(/::$/, '');
 
 // 묶음마다 바뀐 것과 안 바뀐 것을 나눈다. 안쪽 함수는 바깥 함수의 inner에 같은 모양으로 담는다
 export function outline(items) {
@@ -121,7 +124,7 @@ export function outline(items) {
   for (const item of items) {
     const { group, name, status } = item;
     if (owners.get(group) === item) {
-      const outer = group.slice(0, -name.length).replace(/::$/, '');
+      const outer = outerOf(item);
       place(outer, outer)[touched(group) ? 'changed' : 'same'].push({ ...item, inner: inners.get(group) });
     } else {
       // 메서드 밖의 변경은 최상위 함수와 섞이지 않게 따로 둔다

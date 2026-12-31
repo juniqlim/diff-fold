@@ -56,3 +56,10 @@ test('시그니처와 본문 중 무엇이 바뀌었는지 구분한다', () => 
   assert.deepEqual(one(side('fn a()', '{1}'), side('fn a()', '{2}')), ['fn a()', 'fn a()', true]);
   assert.deepEqual(one({ lines: [], symbols: [] }, side('fn a()', '{2}')), [null, 'fn a()', true]);
 });
+
+test('안쪽 함수가 처음 생기거나 모두 없어져도 바깥 함수는 같은 함수다', () => {
+  const plain = { lines: ['a {', 'x', '}'], symbols: [sym('', 'a', 0, 2)] };
+  const nested = { lines: ['a {', 'in', '', 'x', '}'], symbols: [sym('a', 'a', 0, 4), sym('a', 'in', 1, 2)] };
+  assert.deepEqual(brief(changes(plain, nested)), [['a', 'a', 'same', 0, 0], ['a', 'in', 'added', 2, 0]]);
+  assert.deepEqual(brief(changes(nested, plain)), [['a', 'a', 'same', 0, 0], ['a', 'in', 'removed', 0, 2]]);
+});
